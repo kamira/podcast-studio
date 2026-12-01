@@ -651,11 +651,14 @@ fn unlink_in_removes_one_entry_and_ignores_missing() {
     assert_eq!(t.snapshot(), before);
     t.dir(&format!("projects/{P}/assets/dir"));
     let e = cleanup::unlink_in(&t.path, P, Subdir::Assets, "dir").expect_err("目錄");
-    assert_eq!(
-        e.kind(),
-        ErrorKind::Fs(safe_fs::ErrorKind::IsADirectory),
-        "{e}"
-    );
+    // 對目錄 unlink 的錯誤依平台(safe-fs `unlink` 文件):macOS 為 `EPERM` → `PermissionDenied`
+    // (Python `os.unlink` 同樣丟 `PermissionError`),Linux `EISDIR`、Windows 由 safe-fs 改回 `IsADirectory`
+    let want = if cfg!(target_os = "macos") {
+        safe_fs::ErrorKind::PermissionDenied
+    } else {
+        safe_fs::ErrorKind::IsADirectory
+    };
+    assert_eq!(e.kind(), ErrorKind::Fs(want), "{e}");
     let e = cleanup::unlink_in(&t.path, P, Subdir::Assets, "..").expect_err("名稱不合法");
     assert_eq!(e.kind(), ErrorKind::Fs(safe_fs::ErrorKind::InvalidName));
 }

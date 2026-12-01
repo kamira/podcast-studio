@@ -579,6 +579,20 @@ fn fs_join(base: &Path, parts: &[String]) -> PathBuf {
 type FsState = (String, i128, Option<Vec<u8>>);
 
 /// 讀取類單元的暫存工作目錄;`Drop` 時刪除(`remove_dir_all` 不跟隨連結)。
+/// 去掉 Windows verbatim 前綴(`\\?\`、`\??\`;`UNC` 形式不動),只供連結記號比對用。
+fn strip_verbatim(p: &Path) -> PathBuf {
+    if let Some(s) = p.to_str() {
+        for pre in [r"\\?\", r"\??\"] {
+            if let Some(rest) = s.strip_prefix(pre)
+                && !rest.starts_with(r"UNC\")
+            {
+                return PathBuf::from(rest);
+            }
+        }
+    }
+    p.to_path_buf()
+}
+
 struct FsWork {
     base: PathBuf,
     root: PathBuf,
@@ -648,15 +662,20 @@ impl FsWork {
         Err(type_error())
     }
 
+    /// 本機路徑 → 連結記號(快照用)。工作目錄 `canonicalize` 後在 Windows 為 `\\?\` 形式,但 `read_link`
+    /// 讀回的連結目標可能不帶該前綴(CI windows 格實測:38 個含連結案例全部記成 `@other`),兩邊先去掉
+    /// verbatim 前綴再比對;Unix 路徑不會有此前綴,不受影響。
     fn token(&self, target: &Path) -> String {
-        if target == self.missing {
+        let target = strip_verbatim(target);
+        if target == strip_verbatim(&self.missing) {
             return "@missing".to_string();
         }
         for (prefix, base) in [("@root", &self.root), ("@outside", &self.outside)] {
-            if target == base.as_path() {
+            let base = strip_verbatim(base);
+            if target == base {
                 return prefix.to_string();
             }
-            if let Ok(rest) = target.strip_prefix(base) {
+            if let Ok(rest) = target.strip_prefix(&base) {
                 let rel: Vec<String> = rest
                     .components()
                     .map(|c| c.as_os_str().to_string_lossy().to_string())
@@ -1461,6 +1480,23 @@ pub fn project_check_quota(input: &Value) -> Outcome {
 mod tests {
     //! L1:輸入格式與結果轉換。
     use super::*;
+
+    #[test]
+    fn strip_verbatim_removes_only_local_verbatim_prefixes() {
+        for (input, want) in [
+            (r"\\?\C:\w\root\a", r"C:\w\root\a"),
+            (r"\??\C:\w\root\a", r"C:\w\root\a"),
+            (r"C:\w\root\a", r"C:\w\root\a"),
+            (r"\\?\UNC\srv\share\a", r"\\?\UNC\srv\share\a"),
+            ("/tmp/w/root/a", "/tmp/w/root/a"),
+        ] {
+            assert_eq!(
+                strip_verbatim(Path::new(input)),
+                PathBuf::from(want),
+                "{input}"
+            );
+        }
+    }
 
     #[test]
     fn number_units_reject_malformed_input_as_type_error() {
