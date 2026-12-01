@@ -29,13 +29,46 @@ CHG-20261125-01 代決 11;
 `outside/`(固定的標記檔),呼叫 `safe_fs` 後取結果與快照,案例結束即刪除工作目錄**;不寫其他任何位置。
 `safe_fs.*` 共 14 個單元:`check_name` 與開啟類四個(T1)、建立 / 查詢 / 刪除 / 搬移類九個(T2:`create_excl`、
 `open_or_create`、`lstat`、`entries`、`unlink`、`rmtree`、`rename`、`replace`、`link`)。
+`project.*` 單元(CHG-20261128-01 代決 10):`project.py` 頂層 import `fcntl`,在 Windows 上無法載入,
+所以**不在檔頂 import**,只在 `project_*` / `_project_*` 函式內延後 `import project`(事實 H;
+`tests/test_parity_adapter.py` 以 AST 斷言);Windows 上這些單元回報 import 失敗的錯誤類別,
+其他單元不受影響。T1 六個單元:`project.constants`、`project.normalize_speed`、`project.normalize_pause`、
+`project.check_zhuyin`、`project.check_pitch_points`、`project.py_json`;T2 加 `project.validate_text`(輸入 JSON 原文,
+在自己以 `tempfile.mkdtemp` 建立的暫存目錄寫一個檔案,以 `_read_project_file` 讀回後 `validate`,接受時回
+`{"dump": _dump 字串}`,案例結束即刪除;輸入另可寫成 `{"hex"}` 或精簡形式 `{"parts"}`,dump 有同一字元連續
+65 個以上(T3 補記:原為 1000)時改回 `{"dump": {"parts": […]}}`,見 `_project_compact_dump`);結果一律以 `ok` 回傳——
+接受時 `{"value", "repr"?}`(`repr` 為 `json.dumps(值, ensure_ascii=False, sort_keys=True)`,
+連 `-0.0` 與整數 / 浮點的寫法一起比對),拒絕時 `{"class", "errors"}`(錯誤類別與逐字的錯誤訊息清單)。
+T3 加純函式 11 個單元:`project.split_segments`(`{"text": 字串或 {"parts"}, "forced"?: [整數…]}`)、
+`project.escape_text`(字串),以及片段類的 `project.tts_text`、`project.fused_out`、`project.model_units`、
+`project.shift_marks`(另需 `old`、`new`)、`project.post_params`、`project.post_key`、`project.is_post_fresh`、
+`project.is_default_post`、`project.effective`(`effective_speed` 與 `effective_pause`,另可給 `defaults`)——
+文字欄位(`split_segments` 的 `text`、`escape_text` 的輸入、`segment.text`、`shift_marks` 的 `old` / `new`)可為字串或
+`{"parts"}`(`_project_text_value`),接受時 `value` 內同一字元連續 65 個以上的字串改為 `{"parts"}`
+(`_project_compact_strings`;與 Rust 同一規則);
+片段類輸入 `{"segment"}`,先放進 `{"schema_version": 2, "name": "p", "segments": [segment]}` 以 `validate`
+(`effective` 以 `Project.from_dict`)驗證,失敗回 `{"class", "errors"}`,通過才對驗證後的片段呼叫函式。
+T4 加讀取 5 個單元:`project.load`、`project.load_version`、`project.list_history`、`project.list_projects`、
+`project.disk_usage`——輸入 `{"tree", "outside"?, "name"?, "vid"?}`,在自己以 `tempfile.mkdtemp` 建立的工作目錄
+(前綴 `parity-project-fs-py-`)下建立 `root/`(暫時設為 `project.ROOT`)與 `outside/` 的合成檔案樹,呼叫前後各取快照,
+回 `{"result", "tree", "changed"}`(`changed` 為前後有任何不同的路徑,讀取不得改動任何東西);案例結束即刪除工作目錄、
+還原 `project.ROOT`。
+T6 加寫入 2 個單元:`project.save_sequence`(`{"tree", "outside"?, "clock", "ops"}`:依序執行 `save`、`update`、`restore`、
+`create`、讀取與 `fs` 操作)與 `project.create`——同一種工作目錄;案例期間暫時把 `project.time`、`project.secrets` 換成
+依序取用 `clock` 序列的替身(`now` / `rand4` / `hex8`,用完後重複最後一個)、在 `project` logger 掛上收集警告的 handler,
+回每步結果與最後帶內容的樹;案例結束一律還原 `project.ROOT`、`project.time`、`project.secrets` 並刪除工作目錄。
+T7 加回收與清理 4 個單元:`project.trash`(同 T6 的時鐘替身)、`project.startup_cleanup`(`now_us` 微秒)、
+`project.unlink_in`、`project.check_quota`——同一種工作目錄,回呼叫結果與最後帶內容的樹(`check_quota` 同 T4 讀取類,
+另回 `changed`);案例結束一律還原並刪除工作目錄。
 """
 from __future__ import annotations
 
 import argparse
 import errno
 import json
+import logging
 import os
+import re
 import shutil
 import stat
 import sys
@@ -531,6 +564,923 @@ def safe_fs_link(value):
     return _run_tree_case(value, _act_move(safe_fs.link))
 
 
+# ---------- project.* 單元(CHG-20261128-01 代決 10;Rust 端在 crates/parity/src/units_project.rs) ----------
+# 只在 project_* / _project_* 函式內才 import project(project.py 頂層 import fcntl,Windows 上無法載入;事實 H)。
+
+
+def _project_error_result(e, pj):
+    """ProjectError 及其子類別 → `{"class", "errors"}`(類別字串與 Rust `Error::class` 相同)。"""
+    for cls, name in ((pj.UnsafePath, "unsafe_path"), (pj.ProjectNotFound, "not_found"),
+                      (pj.ProjectExists, "exists"), (pj.QuotaExceeded, "quota")):
+        if isinstance(e, cls):
+            return {"class": name, "errors": list(e.errors)}
+    return {"class": "project_error", "errors": list(e.errors)}
+
+
+def _sorted_json(value):
+    """`post_key` 用的緊湊、鍵排序寫法(連 -0.0 與整數 / 浮點的寫法一起比對)。"""
+    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+
+def _value_result(value):
+    return {"value": value, "repr": _sorted_json(value)}
+
+
+def _number_input(value):
+    """`{"v": 任意 JSON, "where"?: 字串}`;格式不符 → error type。"""
+    if not isinstance(value, dict) or "v" not in value:
+        raise _type_error()
+    where = value.get("where")
+    if where is not None and not isinstance(where, str):
+        raise _type_error()
+    return value["v"], where
+
+
+def project_constants(_value):
+    """project.constants:忽略輸入;回 project.py 的常數(集合以排序後字串、Decimal 以 str 表示)、
+    str.isspace 為真的全部碼位,另附三個 dict 常數依建構順序的 `_dump` 字串。"""
+    import project as pj
+    return {
+        "schema_version": pj.SCHEMA_VERSION,
+        "old_schema_versions": list(pj.OLD_SCHEMA_VERSIONS),
+        "projects_name": pj.PROJECTS_NAME,
+        "trash_name": pj.TRASH_NAME,
+        "project_file": pj.PROJECT_FILE,
+        "lock_file": pj.LOCK_FILE,
+        "history_keep": pj.HISTORY_KEEP,
+        "trash_days": pj.TRASH_DAYS,
+        "speed": [str(pj.SPEED_MIN), str(pj.SPEED_MAX), str(pj.SPEED_STEP)],
+        "pause": [str(pj.PAUSE_MIN), str(pj.PAUSE_MAX), str(pj.PAUSE_STEP)],
+        "semi": [str(pj.SEMI_MIN), str(pj.SEMI_MAX), str(pj.SEMI_STEP)],
+        "pos_step": str(pj.POS_STEP),
+        "defaults": pj.DEFAULTS,
+        "defaults_dump": pj._dump(pj.DEFAULTS).decode("utf-8"),
+        "break_pause": pj.BREAK_PAUSE,
+        "breaks": list(pj.BREAKS),
+        "max_script": pj.MAX_SCRIPT,
+        "max_segment_text": pj.MAX_SEGMENT_TEXT,
+        "max_segments": pj.MAX_SEGMENTS,
+        "max_project_bytes": pj.MAX_PROJECT_BYTES,
+        "max_assets": pj.MAX_ASSETS,
+        "max_asset_bytes": pj.MAX_ASSET_BYTES,
+        "max_audio_seconds": pj.MAX_AUDIO_SECONDS,
+        "max_label": pj.MAX_LABEL,
+        "zhuyin_max": pj.ZHUYIN_MAX,
+        "prosody_defaults": pj.PROSODY_DEFAULTS,
+        "prosody_defaults_dump": pj._dump(pj.PROSODY_DEFAULTS).decode("utf-8"),
+        "pitch_points": [pj.PITCH_POINTS_MIN, pj.PITCH_POINTS_MAX],
+        "inner_points_max": pj.INNER_POINTS_MAX,
+        "inner_semi_limit": pj.INNER_SEMI_LIMIT,
+        "max_word_clarity": pj.MAX_WORD_CLARITY,
+        "max_fusions": pj.MAX_FUSIONS,
+        "fusion": [pj.FUSION_MIN, pj.FUSION_MAX],
+        "max_fusion_off": pj.MAX_FUSION_OFF,
+        "fusion_display_max": pj.FUSION_DISPLAY_MAX,
+        "fusion_sources": list(pj.FUSION_SOURCES),
+        "post_version": pj.POST_VERSION,
+        "post_algo": pj.POST_ALGO,
+        "trim_params": pj.TRIM_PARAMS,
+        "trim_params_dump": pj._dump(pj.TRIM_PARAMS).decode("utf-8"),
+        "asset_exts": {k: list(v) for k, v in pj.ASSET_EXTS.items()},
+        "zhuyin_chars": "".join(sorted(pj.ZHUYIN_CHARS)),
+        "sentence_enders": "".join(sorted(pj.SENTENCE_ENDERS)),
+        "closers": "".join(sorted(pj.CLOSERS)),
+        "newlines": "".join(sorted(pj.NEWLINES)),
+        "hanzi_ranges": [list(r) for r in pj.HANZI_RANGES],
+        "name_hint": pj.NAME_HINT,
+        "link_tries": pj.LINK_TRIES,
+        "top_keys": list(pj.TOP_KEYS),
+        "segment_keys_v1": list(pj.SEGMENT_KEYS_V1),
+        "segment_keys": list(pj.SEGMENT_KEYS),
+        "post_keys": list(pj.POST_KEYS),
+        "post_optional": list(pj.POST_OPTIONAL),
+        "image_keys": list(pj.IMAGE_KEYS),
+        "asset_keys": list(pj.ASSET_KEYS),
+        "whitespace": [c for c in range(0x110000) if chr(c).isspace()],
+    }
+
+
+def _project_normalize(value, name):
+    import project as pj
+    v, where = _number_input(value)
+    fn = getattr(pj, name)
+    try:
+        result = fn(v) if where is None else fn(v, where)
+    except pj.ProjectError as e:
+        return _project_error_result(e, pj)
+    return _value_result(result)
+
+
+def project_normalize_speed(value):
+    """project.normalize_speed:輸入 `{"v", "where"?}`;未給 where 時用 Python 的預設「語速」。"""
+    return _project_normalize(value, "normalize_speed")
+
+
+def project_normalize_pause(value):
+    """project.normalize_pause:輸入 `{"v", "where"?}`;未給 where 時用 Python 的預設「停頓」。"""
+    return _project_normalize(value, "normalize_pause")
+
+
+def project_check_zhuyin(value):
+    """project.check_zhuyin:輸入為任意 JSON(注音標註)。"""
+    import project as pj
+    try:
+        return {"value": pj.check_zhuyin(value)}
+    except pj.ProjectError as e:
+        return _project_error_result(e, pj)
+
+
+def project_check_pitch_points(value):
+    """project.check_pitch_points:輸入 `{"points": 任意 JSON, "where": 字串}`。"""
+    import project as pj
+    if not isinstance(value, dict) or "points" not in value or not isinstance(value.get("where"), str):
+        raise _type_error()
+    try:
+        return _value_result(pj.check_pitch_points(value["points"], value["where"]))
+    except pj.ProjectError as e:
+        return _project_error_result(e, pj)
+
+
+def project_py_json(value):
+    """project.py_json:輸入任意 JSON 值;回 `_dump` 的字串與 `post_key` 用的緊湊排序寫法。"""
+    import project as pj
+    return {"dump": pj._dump(value).decode("utf-8"), "sorted": _sorted_json(value)}
+
+
+# 精簡形式(CHG-20261128-01 T2 DIR-6 第 1 輪 F-1):超長的重複內容不直接寫進 fixture 與預期結果表。
+PROJECT_REPEAT_MAX = 5242881      # `{"repeat", "count"}` 的 count 上限(= 5 MB + 1)
+PROJECT_RUN_MIN = 65              # 結果中同一字元連續達此長度才改用 parts(T3 補記:原為 1000;上限 64)
+
+
+def _project_parts_text(parts):
+    """`{"parts": [片段…]}` 展開成字串:片段為字串,或 `{"repeat": 非空字串, "count": 1~PROJECT_REPEAT_MAX 的整數}`;
+    空陣列、未知鍵、布林、0、超過上限等一律 error type(與 Rust `units_project::parts_text` 同一規則)。"""
+    if not isinstance(parts, list) or not parts:
+        raise _type_error()
+    out = []
+    for part in parts:
+        if isinstance(part, str):
+            out.append(part)
+            continue
+        if not isinstance(part, dict) or set(part) != {"repeat", "count"}:
+            raise _type_error()
+        rep, count = part["repeat"], part["count"]
+        if (not isinstance(rep, str) or rep == "" or not isinstance(count, int) or isinstance(count, bool)
+                or not 1 <= count <= PROJECT_REPEAT_MAX):
+            raise _type_error()
+        out.append(rep * count)
+    return "".join(out)
+
+
+def _project_compact_dump(text):
+    """接受時的 dump:沒有同一字元連續 PROJECT_RUN_MIN 個以上時原樣回字串;否則回 `{"parts": […]}`——
+    每一段最長的同字元連續(≥ PROJECT_RUN_MIN)寫成 `{"repeat": 字元, "count": 長度}`,其餘相鄰字元合併為字串段。
+    以 `_project_parts_text` 展開即得原字串(與 Rust `units_project::compact_dump` 同一規則)。"""
+    parts, buf, i, n = [], [], 0, len(text)
+    while i < n:
+        j = i
+        while j < n and text[j] == text[i]:
+            j += 1
+        if j - i >= PROJECT_RUN_MIN:
+            if buf:
+                parts.append("".join(buf))
+                buf = []
+            parts.append({"repeat": text[i], "count": j - i})
+        else:
+            buf.append(text[i:j])
+        i = j
+    if not any(isinstance(p, dict) for p in parts):
+        return text
+    if buf:
+        parts.append("".join(buf))
+    return {"parts": parts}
+
+
+PROJECT_HEX_RE = re.compile(r"(?:[0-9A-Fa-f]{2})*")
+
+
+def _project_text_bytes(value):
+    """`project.validate_text` 的輸入:JSON 原文字串(以 UTF-8 編碼)、`{"hex": 位元組的十六進位}`,
+    或 `{"parts": [片段…]}`(展開後以 UTF-8 編碼,見 `_project_parts_text`)。"""
+    if isinstance(value, str):
+        return value.encode("utf-8")
+    if isinstance(value, dict) and set(value) == {"hex"} and isinstance(value["hex"], str):
+        # 只收成對的十六進位數字:`bytes.fromhex` 會接受位元組間的空白,Rust 不接受;兩邊同規則
+        # (DIR-5 一次修正,M-5 第 1 點)
+        if not PROJECT_HEX_RE.fullmatch(value["hex"]):
+            raise _type_error()
+        try:
+            return bytes.fromhex(value["hex"])
+        except ValueError:
+            raise _type_error() from None
+    if isinstance(value, dict) and set(value) == {"parts"}:
+        return _project_parts_text(value["parts"]).encode("utf-8")
+    raise _type_error()
+
+
+def project_validate_text(value):
+    """project.validate_text(T2):把原文位元組寫進自己以 `tempfile.mkdtemp` 建立的暫存目錄,以
+    `project._read_project_file`(讀檔、5 MB 上限、UTF-8、`json.loads`、須為物件)讀回,再 `validate` 與 `_dump`;
+    接受 → `{"dump": _dump 字串}`,拒絕 → `{"class", "errors"}`。案例結束即刪除暫存目錄。"""
+    import project as pj
+    raw = _project_text_bytes(value)
+    work = tempfile.mkdtemp(prefix="parity-project-")
+    try:
+        with open(os.path.join(work, pj.PROJECT_FILE), "wb") as f:
+            f.write(raw)
+        dirfd = os.open(work, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            data = pj._read_project_file(dirfd, pj.PROJECT_FILE)
+            return {"dump": _project_compact_dump(pj._dump(pj.validate(data)).decode("utf-8"))}
+        except pj.ProjectError as e:
+            return _project_error_result(e, pj)
+        finally:
+            os.close(dirfd)
+    finally:
+        shutil.rmtree(work)
+
+
+# ---------- project.* T3:純函式(Rust 端 units_project.rs 的同名單元) ----------
+
+PROJECT_I64 = 2 ** 63
+
+
+def _project_text_value(v):
+    """文字欄位:字串或 `{"parts": [片段…]}`(恰此一鍵,`_project_parts_text` 展開);其他 → error type。"""
+    if isinstance(v, str):
+        return v
+    if isinstance(v, dict) and set(v) == {"parts"}:
+        return _project_parts_text(v["parts"])
+    raise _type_error()
+
+
+def _project_compact_strings(v):
+    """接受時的值:每個字串依 `_project_compact_dump` 轉換(同字元連續 ≥ PROJECT_RUN_MIN 改為 `{"parts"}`),
+    陣列與物件遞迴處理(與 Rust `units_project::compact_strings` 同一規則)。"""
+    if isinstance(v, str):
+        return _project_compact_dump(v)
+    if isinstance(v, list):
+        return [_project_compact_strings(x) for x in v]
+    if isinstance(v, dict):
+        return {k: _project_compact_strings(x) for k, x in v.items()}
+    return v
+
+
+def _project_text_ok(v):
+    return {"value": _project_compact_strings(v)}
+
+
+def _project_segment_data(value, with_defaults=False):
+    """片段類單元的輸入 `{"segment", "defaults"?}` → 交給 `validate` 的專案;缺 `segment` → error type。
+    `segment.text` 為物件時以 `_project_text_value` 展開(驗證前)。"""
+    if not isinstance(value, dict) or "segment" not in value:
+        raise _type_error()
+    segment = value["segment"]
+    if isinstance(segment, dict) and isinstance(segment.get("text"), dict):
+        segment = {**segment, "text": _project_text_value(segment["text"])}
+    data = {"schema_version": 2, "name": "p", "segments": [segment]}
+    if with_defaults and "defaults" in value:
+        data["defaults"] = value["defaults"]
+    return data
+
+
+def _project_on_segment(value, fn):
+    """驗證後的片段交給 `fn`;驗證失敗回 `{"class", "errors"}`。"""
+    import project as pj
+    data = _project_segment_data(value)
+    try:
+        segment = pj.validate(data)["segments"][0]
+    except pj.ProjectError as e:
+        return _project_error_result(e, pj)
+    return fn(pj, segment)
+
+
+def project_split_segments(value):
+    """project.split_segments:`{"text": 字串或 {"parts"}, "forced"?: [整數…]}`(forced 只接受 64 位元範圍內的整數,
+    不含布林;Rust API 為 `&[i64]`)。"""
+    import project as pj
+    if not isinstance(value, dict):
+        raise _type_error()
+    if "text" not in value:
+        raise _type_error()
+    text = _project_text_value(value["text"])
+    forced = value.get("forced", [])
+    if not isinstance(forced, list) or not all(
+            isinstance(b, int) and not isinstance(b, bool) and -PROJECT_I64 <= b < PROJECT_I64 for b in forced):
+        raise _type_error()
+    try:
+        return _project_text_ok(pj.split_segments(text, forced))
+    except pj.ProjectError as e:
+        return _project_error_result(e, pj)
+
+
+def project_escape_text(value):
+    """project.escape_text:輸入為字串或 `{"parts"}`。"""
+    import project as pj
+    return _project_text_ok(pj.escape_text(_project_text_value(value)))
+
+
+def project_tts_text(value):
+    """project.tts_text:`{"segment"}`(先驗證)。"""
+    def run(pj, segment):
+        try:
+            return _project_text_ok(pj.tts_text(segment))
+        except pj.ProjectError as e:
+            return _project_error_result(e, pj)
+    return _project_on_segment(value, run)
+
+
+def project_fused_out(value):
+    """project.fused_out:`{"segment"}` → 遞增排序的索引。"""
+    return _project_on_segment(value, lambda pj, s: _project_text_ok(sorted(pj.fused_out(s))))
+
+
+def project_model_units(value):
+    """project.model_units:`{"segment"}`。"""
+    return _project_on_segment(value, lambda pj, s: _project_text_ok(pj.model_units(s)))
+
+
+def project_shift_marks(value):
+    """project.shift_marks:`{"segment", "old", "new"}`(`old` / `new` 為字串或 `{"parts"}`)。"""
+    if not isinstance(value, dict) or "old" not in value or "new" not in value:
+        raise _type_error()
+    old, new = _project_text_value(value["old"]), _project_text_value(value["new"])
+    return _project_on_segment(value, lambda pj, s: _project_text_ok(pj.shift_marks(s, old, new)))
+
+
+def project_post_params(value):
+    """project.post_params:`{"segment"}` → `{"value", "repr"}`。"""
+    return _project_on_segment(value, lambda pj, s: _value_result(pj.post_params(s)))
+
+
+def project_post_key(value):
+    """project.post_key:`{"segment"}`;自錄音檔或沒有音檔回 `{"class", "errors"}`。"""
+    def run(pj, segment):
+        try:
+            return _project_text_ok(pj.post_key(segment))
+        except pj.ProjectError as e:
+            return _project_error_result(e, pj)
+    return _project_on_segment(value, run)
+
+
+def project_is_post_fresh(value):
+    """project.is_post_fresh:`{"segment"}`。"""
+    return _project_on_segment(value, lambda pj, s: _project_text_ok(pj.is_post_fresh(s)))
+
+
+def project_is_default_post(value):
+    """project.is_default_post:`{"segment"}`。"""
+    return _project_on_segment(value, lambda pj, s: _project_text_ok(pj.is_default_post(s)))
+
+
+def project_effective(value):
+    """project.effective:`{"segment", "defaults"?}` → `effective_speed` 與 `effective_pause`
+    (以 `Project.from_dict` 建立專案)。"""
+    import project as pj
+    data = _project_segment_data(value, with_defaults=True)
+    try:
+        proj = pj.Project.from_dict(data)
+    except pj.ProjectError as e:
+        return _project_error_result(e, pj)
+    segment = proj.segments[0]
+    return _value_result({"speed": pj.effective_speed(proj, segment), "pause": pj.effective_pause(proj, segment)})
+
+
+# ---------- T4:讀取(合成檔案樹) ----------
+# 輸入 `{"tree", "outside"?, "name"?, "vid"?}`;工作目錄(`tempfile.mkdtemp`,前綴 `parity-project-fs-py-`,先 realpath)
+# 下放 `root/`(= `project.ROOT`)與 `outside/`;輸出 `{"result", "tree", "changed"}`;與 Rust 端同一規則
+# (`crates/parity/src/units_project.rs`「T4:讀取」)。案例結束即刪除工作目錄,`project.ROOT` 還原。
+
+PROJECT_FS_PREFIX = "parity-project-fs-py-"
+PROJECT_DEFAULT_MTIME_MS = 1_767_225_600_000
+INT64_MIN, INT64_MAX = -(2 ** 63), 2 ** 63 - 1
+
+
+class _ProjectFsWork:
+    """讀取類單元的暫存工作目錄:root/(資料根目錄)、outside/、missing(不存在,懸空連結用)。"""
+
+    def __init__(self):
+        self.base = os.path.realpath(tempfile.mkdtemp(prefix=PROJECT_FS_PREFIX))
+        self.root = os.path.join(self.base, "root")
+        self.outside = os.path.join(self.base, "outside")
+        self.missing = os.path.join(self.base, "missing")
+        os.mkdir(self.root)
+        os.mkdir(self.outside)
+
+    def target(self, token):
+        if token == "@missing":
+            return self.missing
+        for prefix, base in (("@root", self.root), ("@outside", self.outside)):
+            if token == prefix:
+                return base
+            if isinstance(token, str) and token.startswith(prefix + "/"):
+                return os.path.join(base, *_rel_parts(token[len(prefix) + 1:]))
+        raise _type_error()
+
+    def token(self, target):
+        if target == self.missing:
+            return "@missing"
+        for prefix, base in (("@root", self.root), ("@outside", self.outside)):
+            if target == base:
+                return prefix
+            if target.startswith(base + os.sep):
+                return prefix + "/" + target[len(base) + 1:].replace(os.sep, "/")
+        return "@other"
+
+    def build(self, base, items):
+        if items is None:
+            return
+        if not isinstance(items, list):
+            raise _type_error()
+        for item in items:
+            if not isinstance(item, dict):
+                raise _type_error()
+            path = os.path.join(base, *_rel_parts(item.get("path")))
+            kind = item.get("type")
+            if kind == "dir":
+                os.makedirs(path, exist_ok=True)
+            elif kind == "file":
+                content = _project_text_bytes(item["content"]) if "content" in item else b""
+                mtime = item.get("mtime", PROJECT_DEFAULT_MTIME_MS)
+                if not isinstance(mtime, int) or isinstance(mtime, bool) or not INT64_MIN <= mtime <= INT64_MAX:
+                    raise _type_error()
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "wb") as f:
+                    f.write(content)
+                os.utime(path, ns=(mtime * 1_000_000, mtime * 1_000_000))
+            elif kind == "symlink":
+                link_kind = item.get("kind")
+                if link_kind not in ("dir", "file"):
+                    raise _type_error()
+                target = self.target(item.get("target"))
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                os.symlink(target, path, target_is_directory=(link_kind == "dir"))
+            else:
+                raise _type_error()
+
+    def snapshot(self):
+        """工作目錄下的快照(不跟隨連結):[(相對路徑, 輸出列, 狀態)],依相對路徑排序。"""
+        out = []
+
+        def walk(directory, rel):
+            with os.scandir(directory) as it:
+                items = list(it)
+            for e in items:
+                r = e.name if rel == "" else rel + "/" + e.name
+                st = os.lstat(e.path)
+                if stat.S_ISLNK(st.st_mode):
+                    token = self.token(os.readlink(e.path))
+                    out.append((r, [r, "symlink", token], ("symlink", st.st_mtime_ns, token.encode("utf-8"))))
+                elif stat.S_ISDIR(st.st_mode):
+                    out.append((r, [r, "dir", None], ("dir", st.st_mtime_ns, None)))
+                    walk(e.path, r)
+                elif stat.S_ISREG(st.st_mode):
+                    with open(e.path, "rb") as f:
+                        data = f.read()
+                    out.append((r, [r, "file", None], ("file", st.st_mtime_ns, data)))
+                else:
+                    out.append((r, [r, "other", None], ("other", st.st_mtime_ns, None)))
+
+        walk(self.base, "")
+        out.sort(key=lambda x: x[0])
+        return out
+
+    def close(self):
+        shutil.rmtree(self.base, ignore_errors=True)
+
+
+def _project_read_error(e, pj):
+    """讀取 API 的例外 → 結果:ProjectError → `{"class", "errors"}`,OSError → `{"class": "os_error"}`。"""
+    if isinstance(e, pj.ProjectError):
+        return _project_error_result(e, pj)
+    return {"class": "os_error"}
+
+
+def _project_loaded(pj, fn, *args):
+    try:
+        p = fn(*args)
+    except (pj.ProjectError, OSError) as e:
+        return _project_read_error(e, pj)
+    return {"dump": _project_compact_dump(pj._dump(pj.validate(p.to_dict())).decode("utf-8"))}
+
+
+def _project_value_call(pj, fn, *args):
+    try:
+        return {"value": fn(*args)}
+    except (pj.ProjectError, OSError) as e:
+        return _project_read_error(e, pj)
+
+
+def _project_str_arg(value, key):
+    v = value.get(key)
+    if not isinstance(v, str):
+        raise _type_error()
+    return v
+
+
+def _project_fs_case(value, action):
+    """建樹 → 快照 → 呼叫(`project.ROOT` 指向 root/)→ 快照;案例結束一律刪除工作目錄並還原 `project.ROOT`。"""
+    import project as pj
+    if not isinstance(value, dict) or not isinstance(value.get("tree"), list):
+        raise _type_error()
+    work = _ProjectFsWork()
+    saved = pj.ROOT
+    try:
+        work.build(work.root, value["tree"])
+        work.build(work.outside, value.get("outside"))
+        before = work.snapshot()
+        pj.ROOT = Path(work.root)
+        try:
+            result = action(pj, value)
+        finally:
+            pj.ROOT = saved
+        after = work.snapshot()
+        b = {r: st for r, _, st in before}
+        a = {r: st for r, _, st in after}
+        changed = sorted(k for k in set(b) | set(a) if b.get(k) != a.get(k))
+        return {"result": result, "tree": [row for _, row, _ in after], "changed": changed}
+    finally:
+        work.close()
+
+
+def project_load(value):
+    """project.load(T4):`{"tree", "name"}` → `{"dump"}` 或 `{"class", "errors"}`。"""
+    return _project_fs_case(value, lambda pj, v: _project_loaded(pj, pj.load, _project_str_arg(v, "name")))
+
+
+def project_load_version(value):
+    """project.load_version(T4):`{"tree", "name", "vid"}`。"""
+    return _project_fs_case(value, lambda pj, v: _project_loaded(
+        pj, pj.load_version, _project_str_arg(v, "name"), _project_str_arg(v, "vid")))
+
+
+def project_list_history(value):
+    """project.list_history(T4):`{"tree", "name"}` → `{"value": [版本 id…]}`。"""
+    return _project_fs_case(value, lambda pj, v: _project_value_call(pj, pj.list_history, _project_str_arg(v, "name")))
+
+
+def project_list_projects(value):
+    """project.list_projects(T4):`{"tree"}` → `{"value": [{"name", "updated"}…]}`。"""
+    return _project_fs_case(value, lambda pj, v: _project_value_call(pj, pj.list_projects))
+
+
+def project_disk_usage(value):
+    """project.disk_usage(T4):`{"tree", "name"}` → `{"value": 位元組數}`。"""
+    return _project_fs_case(value, lambda pj, v: _project_value_call(pj, pj.disk_usage, _project_str_arg(v, "name")))
+
+
+# ---------- project.* T6:寫入(合成檔案樹 + 注入的時鐘與隨機碼;Rust 端 units_project.rs「T6:寫入」) ----------
+# `project.save_sequence` 輸入 `{"tree", "outside"?, "clock", "ops"}`、`project.create` 輸入 `{"tree", "outside"?, "clock",
+# "name", "script"?, "defaults"?}`;工作目錄同 T4。`clock` 的三個序列依呼叫順序取用、用完後重複最後一個:案例期間
+# 暫時把 `project.time` 換成 `time()` 回 `now / 1000` 的替身、`project.secrets` 換成 `token_hex(2)` / `token_hex(8)`
+# 取用 `rand4` / `hex8` 的替身,並在 `project` logger 掛上收集警告的 handler;案例結束一律還原並刪除工作目錄。
+
+PROJECT_NOW_MAX_MS = 4_102_444_799_999     # 2099-12-31T23:59:59.999Z(此範圍內 fromtimestamp(ms / 1000) 取回同一毫秒)
+PROJECT_CHANGE_FAILED = "修改中途失敗"
+_PROJECT_HEX = frozenset("0123456789abcdef")
+
+
+class _ProjectSeqClock:
+    """依序取用固定序列的時鐘與隨機碼(用完後重複最後一個;與 Rust `SeqClock` 同一規則)。"""
+
+    def __init__(self, spec):
+        if not isinstance(spec, dict) or set(spec) != {"now", "rand4", "hex8"}:
+            raise _type_error()
+        for key in spec:
+            if not isinstance(spec[key], list) or not spec[key]:
+                raise _type_error()
+        for n in spec["now"]:
+            if not isinstance(n, int) or isinstance(n, bool) or not 0 <= n <= PROJECT_NOW_MAX_MS:
+                raise _type_error()
+        for key, size in (("rand4", 4), ("hex8", 16)):
+            for s in spec[key]:
+                if not isinstance(s, str) or len(s) != size or not set(s) <= _PROJECT_HEX:
+                    raise _type_error()
+        self.items = {k: list(v) for k, v in spec.items()}
+        self.pos = {k: 0 for k in spec}
+
+    def _take(self, key):
+        items = self.items[key]
+        value = items[min(self.pos[key], len(items) - 1)]
+        self.pos[key] += 1
+        return value
+
+    def time(self):
+        """`project.time.time()` 的替身。"""
+        return self._take("now") / 1000
+
+    def token_hex(self, nbytes):
+        """`project.secrets.token_hex()` 的替身:`_rand4()` 取 2 位元組、`new_id()` 與暫存檔名取 8 位元組。"""
+        if nbytes == 2:
+            return self._take("rand4")
+        if nbytes == 8:
+            return self._take("hex8")
+        raise AssertionError(f"未預期的 token_hex({nbytes})")
+
+
+class _ProjectWarnings(logging.Handler):
+    """收集 `project` logger 的警告(Python `_warn` 以 log.warning 記錄;Rust 以回傳值交出,D-10)。"""
+
+    def __init__(self):
+        super().__init__(logging.WARNING)
+        self.messages = []
+
+    def emit(self, record):
+        self.messages.append(record.getMessage())
+
+
+def _project_is_number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _project_only(op, allowed):
+    if not set(op) <= set(allowed):
+        raise _type_error()
+
+
+def _project_create_defaults(v):
+    """`create` 的 `defaults`:四鍵的子集、值為數字;格式不符 → error type。"""
+    if v is None:
+        return None
+    if not isinstance(v, dict) or not set(v) <= {"speed", "pause_comma", "pause_sentence", "pause_paragraph"}:
+        raise _type_error()
+    if not all(_project_is_number(x) for x in v.values()):
+        raise _type_error()
+    return dict(v)
+
+
+def _project_dump_value(pj, p):
+    return _project_compact_dump(pj._dump(pj.validate(p.to_dict())).decode("utf-8"))
+
+
+def _project_create_step(pj, op):
+    name = _project_str_arg(op, "name")
+    script = _project_text_value(op["script"]) if "script" in op else ""
+    defaults = _project_create_defaults(op.get("defaults"))
+    try:
+        p = pj.create(name, script, defaults)
+    except (pj.ProjectError, OSError) as e:
+        return _project_read_error(e, pj)
+    return {"value": {"dump": _project_dump_value(pj, p)}}
+
+
+def _project_change(spec):
+    if not isinstance(spec, dict) or not set(spec) <= {"script", "name", "speed", "fail", "return"}:
+        raise _type_error()
+    script = _project_text_value(spec["script"]) if "script" in spec else None
+    if "name" in spec and not isinstance(spec["name"], str):
+        raise _type_error()
+    if "speed" in spec and not _project_is_number(spec["speed"]):
+        raise _type_error()
+    if "fail" in spec and not isinstance(spec["fail"], bool):
+        raise _type_error()
+    return script, spec
+
+
+def _project_remove(work, items):
+    """`fs` 操作的 `remove`:相對 `root/` 的路徑,不跟隨連結刪除(目錄連同內容)。"""
+    if items is None:
+        return
+    if not isinstance(items, list):
+        raise _type_error()
+    for item in items:
+        path = os.path.join(work.root, *_rel_parts(item))
+        if stat.S_ISDIR(os.lstat(path).st_mode):
+            shutil.rmtree(path)
+        else:
+            os.unlink(path)
+
+
+def _project_run_op(pj, work, op, warns):
+    if not isinstance(op, dict):
+        raise _type_error()
+    kind = op.get("op")
+    warns.messages = []
+    errors = (pj.ProjectError, OSError)
+    if kind == "save":
+        _project_only(op, ("op", "project", "script"))
+        data = op.get("project")
+        if not isinstance(data, dict):
+            raise _type_error()
+        script = _project_text_value(op["script"]) if "script" in op else None
+        try:
+            p = pj.Project.from_dict(data)
+            if script is not None:
+                p.script = script
+            vid = pj.save(p)
+        except errors as e:
+            return _project_read_error(e, pj)
+        return {"value": vid, "warnings": list(warns.messages)}
+    if kind == "update":
+        _project_only(op, ("op", "name", "change"))
+        name = _project_str_arg(op, "name")
+        script, spec = _project_change(op.get("change"))
+
+        def change(p):
+            if script is not None:
+                p.script = script
+            if "name" in spec:
+                p.name = spec["name"]
+            if "speed" in spec:
+                p.defaults["speed"] = spec["speed"]
+            if spec.get("fail"):
+                raise pj.ProjectError(PROJECT_CHANGE_FAILED)
+            return spec.get("return")
+
+        try:
+            got, vid, extra = pj.update(name, change)
+        except errors as e:
+            return _project_read_error(e, pj)
+        return {"value": {"version": vid, "extra": extra, "dump": _project_dump_value(pj, got)},
+                "warnings": list(warns.messages)}
+    if kind == "restore":
+        _project_only(op, ("op", "name", "vid"))
+        name, vid = _project_str_arg(op, "name"), _project_str_arg(op, "vid")
+        try:
+            v = pj.restore(name, vid)
+        except errors as e:
+            return _project_read_error(e, pj)
+        return {"value": v, "warnings": list(warns.messages)}
+    if kind == "create":
+        _project_only(op, ("op", "name", "script", "defaults"))
+        return _project_create_step(pj, op)
+    if kind == "load":
+        _project_only(op, ("op", "name"))
+        return _project_loaded(pj, pj.load, _project_str_arg(op, "name"))
+    if kind == "load_version":
+        _project_only(op, ("op", "name", "vid"))
+        return _project_loaded(pj, pj.load_version, _project_str_arg(op, "name"), _project_str_arg(op, "vid"))
+    if kind == "list_history":
+        _project_only(op, ("op", "name"))
+        return _project_value_call(pj, pj.list_history, _project_str_arg(op, "name"))
+    if kind == "fs":
+        _project_only(op, ("op", "add", "remove"))
+        work.build(work.root, op.get("add"))
+        _project_remove(work, op.get("remove"))
+        return {"value": None}
+    raise _type_error()
+
+
+def _project_content_tree(work):
+    """帶內容的快照:一般檔為字串(同字元連續 ≥ 65 改為 `{"parts"}`)或 `{"hex"}`(非 UTF-8)。"""
+    rows = []
+    for rel, row, state in work.snapshot():
+        if state[0] == "file":
+            try:
+                content = _project_compact_dump(state[2].decode("utf-8"))
+            except UnicodeDecodeError:
+                content = {"hex": state[2].hex()}
+            rows.append([rel, "file", content])
+        else:
+            rows.append(row)
+    return rows
+
+
+def _project_write_case(value, allowed, action):
+    """建樹 → 依序執行(注入時鐘與隨機碼、收集警告)→ 帶內容的快照;一律還原並刪除工作目錄。"""
+    import project as pj
+    if not isinstance(value, dict) or not set(value) <= set(allowed) or not isinstance(value.get("tree"), list):
+        raise _type_error()
+    clock = _ProjectSeqClock(value.get("clock"))
+    work = _ProjectFsWork()
+    saved = (pj.ROOT, pj.time, pj.secrets)
+    warns = _ProjectWarnings()
+    logger = logging.getLogger("project")
+    try:
+        work.build(work.root, value["tree"])
+        work.build(work.outside, value.get("outside"))
+        pj.ROOT, pj.time, pj.secrets = Path(work.root), clock, clock
+        logger.addHandler(warns)
+        try:
+            result = action(pj, work, value, warns)
+        finally:
+            logger.removeHandler(warns)
+            pj.ROOT, pj.time, pj.secrets = saved
+        result["tree"] = _project_content_tree(work)
+        return result
+    finally:
+        work.close()
+
+
+def project_save_sequence(value):
+    """project.save_sequence(T6):`{"tree", "outside"?, "clock", "ops"}` → `{"steps", "tree"}`。"""
+    def action(pj, work, v, warns):
+        ops = v.get("ops")
+        if not isinstance(ops, list) or not ops:
+            raise _type_error()
+        return {"steps": [_project_run_op(pj, work, op, warns) for op in ops]}
+    return _project_write_case(value, ("tree", "outside", "clock", "ops"), action)
+
+
+def project_create(value):
+    """project.create(T6):`{"tree", "outside"?, "clock", "name", "script"?, "defaults"?}` → `{"result", "tree"}`。"""
+    return _project_write_case(value, ("tree", "outside", "clock", "name", "script", "defaults"),
+                               lambda pj, work, v, warns: {"result": _project_create_step(pj, v)})
+
+
+# ---------- project.* T7:回收與清理(合成檔案樹;Rust 端 units_project.rs「T7:回收與清理」) ----------
+# `project.trash` 輸入 `{"tree", "outside"?, "clock", "name", "confirm"}`(`confirm` 原樣傳入,`True` 以外一律被拒;
+# 時鐘與隨機碼同 T6 的替身),輸出 `{"result", "tree"}`(帶內容的樹);`project.startup_cleanup` 輸入
+# `{"tree", "outside"?, "now_us"}`(`now_us` 為 UNIX 紀元起的微秒,0~`PROJECT_NOW_MAX_US` 的整數,以
+# `datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(microseconds=now_us)` 傳入——與 `studio_server` 傳入
+# `datetime.now(timezone.utc)` 同一條路徑),接受時 `{"value": {"trash_removed", "tmp_cleared", "warnings"}}`,
+# 輸出 `{"result", "tree"}`;`project.unlink_in` 輸入 `{"tree", "outside"?, "name", "sub", "filename"}`(`sub` 為
+# `audio` / `assets` / `tmp`),輸出 `{"result", "tree"}`;`project.check_quota` 輸入 `{"tree", "outside"?, "name",
+# "incoming"}`(`incoming` 為 0~2**64-1 的整數),輸出同 T4 讀取類的 `{"result", "tree", "changed"}`。
+# 接受時 `{"value": …}`(`unlink_in` / `check_quota` 為 null),拒絕時 `{"class", "errors"}`(`os_error` 只有類別)。
+
+PROJECT_NOW_MAX_US = 4_102_444_799_999_999     # 2099-12-31T23:59:59.999999Z
+PROJECT_INCOMING_MAX = 2 ** 64 - 1
+PROJECT_SUBDIRS = ("audio", "assets", "tmp")
+
+
+def _project_int_in(v, lo, hi):
+    if not isinstance(v, int) or isinstance(v, bool) or not lo <= v <= hi:
+        raise _type_error()
+    return v
+
+
+def project_trash(value):
+    """project.trash(T7):`{"tree", "outside"?, "clock", "name", "confirm"}` → `{"result", "tree"}`。"""
+    def action(pj, work, v, warns):
+        name = _project_str_arg(v, "name")
+        if "confirm" not in v:
+            raise _type_error()
+        try:
+            dest = pj.trash(name, confirm=v["confirm"])
+        except (pj.ProjectError, OSError) as e:
+            return {"result": _project_read_error(e, pj)}
+        return {"result": {"value": dest}}
+    return _project_write_case(value, ("tree", "outside", "clock", "name", "confirm"), action)
+
+
+def _project_tree_case(value, allowed, action):
+    """建樹 → 呼叫(`project.ROOT` 指向 root/)→ 帶內容的快照;一律還原 `project.ROOT` 並刪除工作目錄。"""
+    import project as pj
+    if not isinstance(value, dict) or not set(value) <= set(allowed) or not isinstance(value.get("tree"), list):
+        raise _type_error()
+    work = _ProjectFsWork()
+    saved = pj.ROOT
+    try:
+        work.build(work.root, value["tree"])
+        work.build(work.outside, value.get("outside"))
+        pj.ROOT = Path(work.root)
+        try:
+            result = action(pj, value)
+        finally:
+            pj.ROOT = saved
+        return {"result": result, "tree": _project_content_tree(work)}
+    finally:
+        work.close()
+
+
+def project_startup_cleanup(value):
+    """project.startup_cleanup(T7):`{"tree", "outside"?, "now_us"}` → `{"result", "tree"}`。"""
+    from datetime import datetime, timedelta, timezone
+
+    def action(pj, v):
+        us = _project_int_in(v.get("now_us"), 0, PROJECT_NOW_MAX_US)
+        now = datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(microseconds=us)
+        try:
+            r = pj.startup_cleanup(now)
+        except (pj.ProjectError, OSError) as e:
+            return _project_read_error(e, pj)
+        return {"value": {"trash_removed": list(r["trash_removed"]), "tmp_cleared": r["tmp_cleared"],
+                          "warnings": list(r["warnings"])}}
+    return _project_tree_case(value, ("tree", "outside", "now_us"), action)
+
+
+def project_unlink_in(value):
+    """project.unlink_in(T7):`{"tree", "outside"?, "name", "sub", "filename"}` → `{"result", "tree"}`。"""
+    def action(pj, v):
+        name, filename = _project_str_arg(v, "name"), _project_str_arg(v, "filename")
+        sub = v.get("sub")
+        if sub not in PROJECT_SUBDIRS:
+            raise _type_error()
+        try:
+            pj.unlink_in(name, sub, filename)
+        except (pj.ProjectError, OSError) as e:
+            return _project_read_error(e, pj)
+        return {"value": None}
+    return _project_tree_case(value, ("tree", "outside", "name", "sub", "filename"), action)
+
+
+def project_check_quota(value):
+    """project.check_quota(T7):`{"tree", "outside"?, "name", "incoming"}` → `{"result", "tree", "changed"}`。"""
+    if not isinstance(value, dict) or not set(value) <= {"tree", "outside", "name", "incoming"}:
+        raise _type_error()
+
+    def action(pj, v):
+        name = _project_str_arg(v, "name")
+        incoming = _project_int_in(v.get("incoming"), 0, PROJECT_INCOMING_MAX)
+        try:
+            pj.check_quota(name, incoming)
+        except (pj.ProjectError, OSError) as e:
+            return _project_read_error(e, pj)
+        return {"value": None}
+    return _project_fs_case(value, action)
+
+
 def build_units(environ=None):
     """單元登錄字典(單元名 → 函式)。路線圖第 2 筆起,各模組的 Python 端單元在此登錄。"""
     environ = os.environ if environ is None else environ
@@ -556,6 +1506,35 @@ def build_units(environ=None):
         "safe_fs.rename": safe_fs_rename,
         "safe_fs.replace": safe_fs_replace,
         "safe_fs.link": safe_fs_link,
+        "project.constants": project_constants,
+        "project.normalize_speed": project_normalize_speed,
+        "project.normalize_pause": project_normalize_pause,
+        "project.check_zhuyin": project_check_zhuyin,
+        "project.check_pitch_points": project_check_pitch_points,
+        "project.py_json": project_py_json,
+        "project.validate_text": project_validate_text,
+        "project.split_segments": project_split_segments,
+        "project.escape_text": project_escape_text,
+        "project.tts_text": project_tts_text,
+        "project.fused_out": project_fused_out,
+        "project.model_units": project_model_units,
+        "project.shift_marks": project_shift_marks,
+        "project.post_params": project_post_params,
+        "project.post_key": project_post_key,
+        "project.is_post_fresh": project_is_post_fresh,
+        "project.is_default_post": project_is_default_post,
+        "project.effective": project_effective,
+        "project.load": project_load,
+        "project.load_version": project_load_version,
+        "project.list_history": project_list_history,
+        "project.list_projects": project_list_projects,
+        "project.disk_usage": project_disk_usage,
+        "project.save_sequence": project_save_sequence,
+        "project.create": project_create,
+        "project.trash": project_trash,
+        "project.startup_cleanup": project_startup_cleanup,
+        "project.unlink_in": project_unlink_in,
+        "project.check_quota": project_check_quota,
     }
     if environ.get("PARITY_TEST_SLEEP") == "1":
         units["demo.sleep"] = demo_sleep
