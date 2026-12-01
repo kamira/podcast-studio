@@ -15,6 +15,7 @@
 > 2026-11-23 依 CHG-20261123-01 結構文件更新(T3):開發流程節的架構圖加 `rust-platform`(三平台矩陣)、`rust`(彙總)與 ruleset 五項;checkout 說明改為四個治理相關 job 取 `pr/` 與 `trusted/`、`rust-platform` 只取 PR head;ruleset 列改五項;「CI 四項」改「CI 五項」並補 `rust` 說明。
 > 2026-11-28 依 CHG-20261128-01 結構文件更新(T4):相依方向補 Rust `project` → `studio-core`、`safe-fs`(目前沒有產品呼叫端、Python 流程不變);新增「CHG-20261128-01:使用者 Mac 唯讀比對」節(只讀、只印數量)。
 > 2026-11-28 依 CHG-20261128-01 結構文件更新(T6):Rust workspace 段補 `project` 的寫入 API(`project::write`)同樣沒有產品呼叫端、只在測試與比對單元的暫存目錄內寫入;新增「CHG-20261128-01:Rust 存檔流程」流程圖(與 Python `save` 逐步相同)。
+> 2026-12-01 依 CHG-20261128-01 結構文件更新(DIR-5 一次修正):「使用者 Mac 唯讀比對」流程補專案 0 個或找不到 `projects/` 時結論不通過。
 
 ## 分層 / 模組
 
@@ -330,10 +331,10 @@ flowchart LR
   R --> P["project.py 的 list_projects / load / list_history / load_version<br/>(攔下寫入的替身;不取鎖、不建立任何東西)"]
   P --> C["逐筆比對兩邊的 _dump(validate(...)) 或錯誤類別與訊息"]
   C --> M2["比對後再走訪一次,與比對前逐項比較"]
-  M2 --> O["只印六行:專案數、版本數、一致 / 不一致筆數、序號、檔案清單與雜湊是否一致、結論"]
+  M2 --> O["只印六行:專案數、版本數、一致 / 不一致筆數、序號、檔案清單與雜湊是否一致、結論<br/>(專案 0 個或找不到 projects/ 時結論不通過)"]
 ```
 
-任何不一致或「一致:否」時停下,不重跑、不自行還原,交使用者決定;`crates/project/tests/readonly_tool.rs`(Unix)以合成 repo 驗證六行與前後雜湊清單。
+任何不一致或「一致:否」時停下,不重跑、不自行還原,交使用者決定;專案 0 個或找不到 `projects/`(第一行為「唯讀比對:找不到 projects/」)時結論同樣為「不通過」,多半是在錯的目錄執行,停下確認位置後再跑(DIR-5 一次修正);`crates/project/tests/readonly_tool.rs`(Unix)以合成 repo 驗證六行與前後雜湊清單。
 
 ## 開發流程(CI/CD)
 
