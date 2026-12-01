@@ -16,8 +16,10 @@
   2. 以 argv 清單啟動 Rust 的 `project-readonly-dump --root <repo>`,從 stdout 讀結果(只在記憶體中);
   3. 以 repo 內的 `project.py` 執行 `list_projects()`、每個專案 `load()`、`list_history()`、每個版本 `load_version()`,
      載入結果取 `_dump(validate(...))` 或錯誤類別與訊息——這四個函式只以唯讀方式開檔、不取專案鎖、不建立 `.lock`、
-     `tmp/` 或 `history/`;Python 端執行期間另以「攔下寫入」的替身取代 `os.open` 的寫入旗標、`os.mkdir`、`os.rename`、
-     `os.unlink`、`fcntl.flock` 等,任何寫入嘗試都會被擋下並計數;
+     `tmp/` 或 `history/`;Python 端執行期間另以「攔下寫入」的替身攔下主要的寫入入口(`os.open` 的寫入旗標、
+     寫入模式的 `open` / `io.open`、`os.mkdir`、`os.rename`、`os.unlink`、`os.fchmod`、`os.pwrite`、`fcntl.flock` 等),
+     被攔下的嘗試會被擋下並計數——替身只是輔助偵測,不保證攔得到每一種寫法;**實質保證是第 1、5 步比對前後的
+     檔案清單、大小、修改時間與 SHA-256**;
   4. 逐筆比對兩邊的結果;
   5. 比對後再走訪一次,與比對前的清單逐項比較;
   6. 只印六行數量與「是 / 否」,**不印任何專案名稱、版本 id、雜湊值或內容**。
@@ -32,13 +34,16 @@
     結論:通過
 
 「不一致的序號」只列序號與兩邊的結果類別;檔案清單有任何變動、或 Python 端有任何寫入嘗試被擋下時,第五行為「一致:否」、
-結論為「不通過」——此時**停下**,不要重跑、也不要自行還原,交使用者決定。exit code:通過 0、不通過 1、用法錯誤 2。
+結論為「不通過」——此時**停下**,不要重跑、也不要自行還原,交使用者決定。找不到 `projects/` 時第一行為
+「唯讀比對:找不到 projects/」;找不到 `projects/` 或專案 0 個時結論同樣為「不通過」——多半是在錯的目錄執行,
+**停下**確認位置後再跑。exit code:通過 0、不通過 1、用法錯誤 2。
 """
 from __future__ import annotations
 
 import argparse
 import builtins
 import hashlib
+import io
 import json
 import os
 import stat
@@ -106,7 +111,10 @@ def manifest_counts(m: dict) -> tuple[int, int]:
 # ---------- 攔下寫入(Python 端執行期間) ----------
 
 class WriteGuard:
-    """以替身取代會寫入檔案系統的函式;任何寫入嘗試都擋下(丟 PermissionError)並計數。"""
+    """以替身攔下主要的寫入入口;被攔下的嘗試擋下(丟 PermissionError)並計數。
+
+    只是輔助偵測,不保證攔得到每一種寫法(例:已取得的檔案物件、C 擴充模組);實質保證是比對前後的檔案清單、
+    大小、修改時間與 SHA-256(`manifest`)。平台沒有的屬性自動略過(`_patch` 以 `hasattr` 判斷)。"""
 
     def __init__(self):
         self.attempts = 0
@@ -137,9 +145,13 @@ class WriteGuard:
 
         self._patch(os, "open", guarded_open)
         self._patch(builtins, "open", guarded_builtin_open)
+        # `io.open` 與 `builtins.open` 是同一個物件,但替換 `builtins.open` 不會改到 `io` 模組的屬性
+        self._patch(io, "open", guarded_builtin_open)
         for attr in ("mkdir", "makedirs", "rename", "renames", "replace", "remove", "unlink", "rmdir",
                      "removedirs", "link", "symlink", "utime", "chmod", "chown", "lchown", "truncate",
-                     "ftruncate", "write", "fsync", "mkfifo", "mknod"):
+                     "ftruncate", "write", "fsync", "mkfifo", "mknod",
+                     "fchmod", "fchown", "lchmod", "chflags", "lchflags", "setxattr", "removexattr",
+                     "pwrite", "pwritev", "writev", "posix_fallocate"):
             self._patch(os, attr, self._block)
         if fcntl_module is not None:
             for attr in ("flock", "lockf"):
@@ -254,7 +266,8 @@ def compare(py: list, rs: list) -> dict:
 
 
 def report(cmp: dict, before: dict, after: dict, attempts: int) -> list:
-    """六行輸出(只有數量與是 / 否)。"""
+    """六行輸出(只有數量與是 / 否)。比對前的清單沒有 `projects/` 本身(鍵 `""`)時第一行為「找不到 projects/」;
+    找不到 `projects/` 或任一邊列出 0 個專案時結論為「不通過」(DIR-5 一次修正,M-6)。"""
     py_n = len(cmp["py_names"]) if cmp["py_names"] is not None else 0
     rs_n = len(cmp["rs_names"]) if cmp["rs_names"] is not None else 0
     rows = cmp["rows"]
@@ -265,9 +278,12 @@ def report(cmp: dict, before: dict, after: dict, attempts: int) -> list:
     files, dirs = manifest_counts(before)
     unchanged = before == after and attempts == 0
     yes = lambda b: "是" if b else "否"  # noqa: E731
-    ok = cmp["list_same"] and diff == 0 and unchanged
+    found = "" in before
+    ok = found and py_n > 0 and rs_n > 0 and cmp["list_same"] and diff == 0 and unchanged
+    first = (f"唯讀比對:專案 {py_n} 個(Python 列出 {py_n}、Rust 列出 {rs_n};清單一致:{yes(cmp['list_same'])})"
+             if found else "唯讀比對:找不到 projects/")
     return [
-        f"唯讀比對:專案 {py_n} 個(Python 列出 {py_n}、Rust 列出 {rs_n};清單一致:{yes(cmp['list_same'])})",
+        first,
         f"版本檔:{cmp['versions']} 個",
         f"載入結果一致:{same} 筆;不一致:{diff} 筆(其中兩邊都拒絕載入:{both} 筆)",
         f"不一致的序號:{'、'.join(bad) if bad else '無'}",

@@ -326,7 +326,8 @@ fn text_bytes(input: &Value) -> Option<Vec<u8>> {
         }
         Value::Object(obj) if obj.len() == 1 => {
             let hex = obj.get("hex")?.as_str()?;
-            if hex.len() % 2 != 0 || !hex.is_ascii() {
+            // 只收成對的十六進位數字(擋 `u8::from_str_radix` 會接受的前置 `+`;與轉接器同規則)
+            if hex.len() % 2 != 0 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
                 return None;
             }
             (0..hex.len())
@@ -554,7 +555,8 @@ fn fs_setup_error(e: &std::io::Error) -> Outcome {
     }
 }
 
-/// fixture 內的相對路徑(以 `/` 分隔);不合法(非字串、空段、`.`、`..`、反斜線)→ `error type`。
+/// fixture 內的相對路徑(以 `/` 分隔);不合法(非字串、空段、`.`、`..`、反斜線、冒號)→ `error type`。
+/// 冒號:Windows 上 `C:` 這類段會讓 `join` 換根(DIR-5 一次修正,M-5 第 3 點)。
 fn fs_rel(v: Option<&Value>) -> Result<Vec<String>, Outcome> {
     let Some(Value::String(s)) = v else {
         return Err(type_error());
@@ -562,7 +564,7 @@ fn fs_rel(v: Option<&Value>) -> Result<Vec<String>, Outcome> {
     let parts: Vec<String> = s.split('/').map(str::to_string).collect();
     if parts
         .iter()
-        .any(|p| p.is_empty() || p == "." || p == ".." || p.contains('\\'))
+        .any(|p| p.is_empty() || p == "." || p == ".." || p.contains('\\') || p.contains(':'))
     {
         return Err(type_error());
     }
@@ -1489,11 +1491,7 @@ mod tests {
     #[test]
     fn fs_rel_rejects_colon_segments() {
         for bad in ["a/C:", "C:", "C:/a", "a:b", "a/b:c/d", ":"] {
-            assert_eq!(
-                fs_rel(Some(&json!(bad))),
-                Err(type_error()),
-                "{bad}"
-            );
+            assert_eq!(fs_rel(Some(&json!(bad))), Err(type_error()), "{bad}");
         }
         assert_eq!(
             fs_rel(Some(&json!("projects/a b/project.json"))),

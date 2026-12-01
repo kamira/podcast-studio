@@ -68,6 +68,7 @@ import errno
 import json
 import logging
 import os
+import re
 import shutil
 import stat
 import sys
@@ -755,12 +756,19 @@ def _project_compact_dump(text):
     return {"parts": parts}
 
 
+PROJECT_HEX_RE = re.compile(r"(?:[0-9A-Fa-f]{2})*")
+
+
 def _project_text_bytes(value):
     """`project.validate_text` 的輸入:JSON 原文字串(以 UTF-8 編碼)、`{"hex": 位元組的十六進位}`,
     或 `{"parts": [片段…]}`(展開後以 UTF-8 編碼,見 `_project_parts_text`)。"""
     if isinstance(value, str):
         return value.encode("utf-8")
     if isinstance(value, dict) and set(value) == {"hex"} and isinstance(value["hex"], str):
+        # 只收成對的十六進位數字:`bytes.fromhex` 會接受位元組間的空白,Rust 不接受;兩邊同規則
+        # (DIR-5 一次修正,M-5 第 1 點)
+        if not PROJECT_HEX_RE.fullmatch(value["hex"]):
+            raise _type_error()
         try:
             return bytes.fromhex(value["hex"])
         except ValueError:
