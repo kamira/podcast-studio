@@ -695,6 +695,9 @@ fn readonly_dump_source_calls_only_read_apis() {
         assert!(!tokens.contains(word), "原始碼不得含 token {word}");
     }
     assert!(!src.contains("std::fs"), "原始碼不得含 std::fs");
-    assert!(tokens.contains("load_version"), "token 切分須切得出讀取 API 名稱");
+    assert!(
+        tokens.contains("load_version"),
+        "token 切分須切得出讀取 API 名稱"
+    );
     assert!(src.contains("use project::read::{list_history, list_projects, load, load_version};"));
 }
