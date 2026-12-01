@@ -531,6 +531,18 @@ def test_project_validate_text_輸入格式與暫存目錄():
     assert _project_work_dirs() <= before
 
 
+@needs_posix_project
+def test_project_validate_text_的_hex_只收成對的十六進位數字():
+    """DIR-5 一次修正(M-5 第 1 點):`{"hex"}` 與 Rust 同規則——`bytes.fromhex` 會接受位元組間的空白,
+    轉接器先檢查只含成對的十六進位數字;前置 `+`、空白、非十六進位一律 error type。"""
+    bad = ["+a", "0 a", "0g", "0a 0b", " 0a0b ", "-1", "0a\n"]
+    reqs = [{"id": f"b{i}", "input": {"hex": h}} for i, h in enumerate(bad)]
+    reqs.append({"id": "ok", "input": {"hex": "5B5d"}})
+    got = [strip(r) for r in responses_split_on_newline(run_adapter("project.validate_text", reqs))]
+    assert got[:-1] == [error("type")] * len(bad)
+    assert got[-1] == ok({"class": "project_error", "errors": ["專案檔必須是 JSON 物件"]})
+
+
 def _parts_expand(parts):
     return "".join(p if isinstance(p, str) else p["repeat"] * p["count"] for p in parts)
 

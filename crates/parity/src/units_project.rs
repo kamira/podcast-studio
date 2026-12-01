@@ -1485,6 +1485,26 @@ mod tests {
         }
     }
 
+    /// DIR-5 一次修正(M-5 第 3 點):fixture 的相對路徑不得含冒號(Windows 上 `C:` 會讓 `join` 換根)。
+    #[test]
+    fn fs_rel_rejects_colon_segments() {
+        for bad in ["a/C:", "C:", "C:/a", "a:b", "a/b:c/d", ":"] {
+            assert_eq!(
+                fs_rel(Some(&json!(bad))),
+                Err(type_error()),
+                "{bad}"
+            );
+        }
+        assert_eq!(
+            fs_rel(Some(&json!("projects/a b/project.json"))),
+            Ok(vec![
+                "projects".to_string(),
+                "a b".to_string(),
+                "project.json".to_string()
+            ])
+        );
+    }
+
     #[test]
     fn validate_text_input_forms() {
         for input in [
@@ -1494,6 +1514,13 @@ mod tests {
             json!({"hex": "zz"}),
             json!({"hex": "00", "x": 1}),
             json!({"text": "{}"}),
+            // DIR-5 一次修正(M-5 第 1 點):`{"hex"}` 只收成對的十六進位數字,與轉接器同規則
+            json!({"hex": "+a"}),
+            json!({"hex": "0 a"}),
+            json!({"hex": "0g"}),
+            json!({"hex": "0a 0b"}),
+            json!({"hex": " 0a0b "}),
+            json!({"hex": "-1"}),
         ] {
             assert_eq!(project_validate_text(&input), type_error(), "{input}");
         }

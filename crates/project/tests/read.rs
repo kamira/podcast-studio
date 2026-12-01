@@ -673,5 +673,28 @@ fn readonly_dump_source_calls_only_read_apis() {
     ] {
         assert!(!src.contains(word), "原始碼不得含 {word}");
     }
+    // DIR-5 一次修正(M-5 第 5 點):另以非識別字元切出 token 逐一比對(字界比對;上面的子字串比對保留),
+    // 補檢查刪除、改名與標準函式庫的開檔選項;原文不得含 `std::fs`。
+    let tokens: std::collections::BTreeSet<&str> = src
+        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .filter(|t| !t.is_empty())
+        .collect();
+    for word in [
+        "save",
+        "update",
+        "restore",
+        "create",
+        "trash",
+        "startup_cleanup",
+        "unlink_in",
+        "check_quota",
+        "remove",
+        "rename",
+        "OpenOptions",
+    ] {
+        assert!(!tokens.contains(word), "原始碼不得含 token {word}");
+    }
+    assert!(!src.contains("std::fs"), "原始碼不得含 std::fs");
+    assert!(tokens.contains("load_version"), "token 切分須切得出讀取 API 名稱");
     assert!(src.contains("use project::read::{list_history, list_projects, load, load_version};"));
 }

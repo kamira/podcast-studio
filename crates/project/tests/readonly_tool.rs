@@ -270,6 +270,85 @@ fn read_only_permissions_give_the_same_result() {
     assert_eq!(after, before);
 }
 
+/// 只有產品模組、沒有 `projects/` 的合成 repo(在錯的目錄執行的情形)。
+fn repo_without_projects(t: &TempTree) -> PathBuf {
+    let src = common::repo_root();
+    for m in MODULES {
+        let bytes = std::fs::read(src.join(m)).expect("讀取產品模組");
+        t.file(&format!("repo/{m}"), &bytes);
+    }
+    t.join("repo")
+}
+
+/// DIR-5 一次修正(M-6):找不到 `projects/` 時第一行為「唯讀比對:找不到 projects/」、結論「不通過」(exit 1),
+/// 不建立 `projects/`、前後快照不變。
+#[test]
+fn missing_projects_dir_is_not_a_pass() {
+    let _g = ProjectsGuard::new();
+    let t = TempTree::new("project-t4-tool-");
+    let repo = repo_without_projects(&t);
+    let before = t.snapshot();
+    let out = run_tool(&repo, &[]);
+    let after = t.snapshot();
+    let stdout = String::from_utf8(out.stdout).expect("UTF-8");
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "stdout={stdout} stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    print!("{stdout}");
+    assert_eq!(
+        stdout,
+        "唯讀比對:找不到 projects/\n\
+         版本檔:0 個\n\
+         載入結果一致:0 筆;不一致:0 筆(其中兩邊都拒絕載入:0 筆)\n\
+         不一致的序號:無\n\
+         檔案清單與雜湊:比對前後各 0 個檔案、0 個目錄;一致:是\n\
+         結論:不通過\n"
+    );
+    assert_eq!(after, before);
+    assert!(!repo.join("projects").exists());
+    assert!(!repo.join("__pycache__").exists());
+}
+
+/// DIR-5 一次修正(M-6):`projects/` 存在但沒有任何專案(只有回收區)時結論「不通過」(exit 1),前後快照不變。
+#[test]
+fn zero_projects_is_not_a_pass() {
+    let _g = ProjectsGuard::new();
+    let t = TempTree::new("project-t4-tool-");
+    let repo = repo_without_projects(&t);
+    t.file(
+        "repo/projects/.trash/舊-20250101-000000-000-abcd/project.json",
+        body("舊").as_bytes(),
+    );
+    let (files, dirs) = count(&repo.join("projects"));
+    let before = t.snapshot();
+    let out = run_tool(&repo, &[]);
+    let after = t.snapshot();
+    let stdout = String::from_utf8(out.stdout).expect("UTF-8");
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "stdout={stdout} stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    print!("{stdout}");
+    assert_eq!(
+        stdout,
+        format!(
+            "唯讀比對:專案 0 個(Python 列出 0、Rust 列出 0;清單一致:是)\n\
+             版本檔:0 個\n\
+             載入結果一致:0 筆;不一致:0 筆(其中兩邊都拒絕載入:0 筆)\n\
+             不一致的序號:無\n\
+             檔案清單與雜湊:比對前後各 {files} 個檔案、{dirs} 個目錄;一致:是\n\
+             結論:不通過\n"
+        )
+    );
+    assert_eq!((files, dirs), (1, 2));
+    assert_eq!(after, before);
+}
+
 /// 未以 `-I -B` 啟動時拒絕執行(exit 2,stdout 為空)。
 #[test]
 fn tool_refuses_to_run_without_isolated_and_no_bytecode_flags() {
@@ -329,6 +408,31 @@ lines = m["report"](m["compare"](py, rs), before, before, 0)
 print(lines[2]); print(lines[3]); print(lines[5])
 lines = m["report"](m["compare"](py, [{"projects": {"value": ["b"]}}]), before, before, 0)
 print(lines[0]); print(lines[5])
+import io
+guard = m["WriteGuard"]().install(fcntl)
+fd = os.open(str(target), os.O_RDONLY)
+extra = 0
+for name, attempt in (("io.open", lambda: io.open(str(repo / "new3.txt"), "w")),
+                      ("fchmod", lambda: os.fchmod(fd, 0o600)),
+                      ("fchown", lambda: os.fchown(fd, -1, -1)),
+                      ("pwrite", lambda: os.pwrite(fd, b"x", 0)),
+                      ("writev", lambda: os.writev(fd, [b"x"])),
+                      ("setxattr", lambda: os.setxattr(fd, "user.x", b"x")),
+                      ("removexattr", lambda: os.removexattr(fd, "user.x")),
+                      ("posix_fallocate", lambda: os.posix_fallocate(fd, 0, 1)),
+                      ("pwritev", lambda: os.pwritev(fd, [b"x"], 0))):
+    if not hasattr(io if name == "io.open" else os, name.split(".")[-1]):
+        continue
+    extra += 1
+    try:
+        attempt()
+        print("未攔下", name)
+    except PermissionError:
+        pass
+os.close(fd)
+guard.uninstall()
+print(extra == guard.attempts, extra >= 3, sorted(p.name for p in repo.iterdir() if p.name.startswith("new")))
+print(io.open is open)
 "#;
     let out = Command::new(common::python())
         .args(["-I", "-B", "-X", "utf8", "-c", script])
@@ -351,7 +455,9 @@ print(lines[0]); print(lines[5])
          不一致的序號:2(ok/project_error)\n\
          結論:不通過\n\
          唯讀比對:專案 1 個(Python 列出 1、Rust 列出 1;清單一致:否)\n\
-         結論:不通過\n"
+         結論:不通過\n\
+         True True []\n\
+         True\n"
     );
 }
 
