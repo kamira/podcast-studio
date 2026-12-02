@@ -279,7 +279,7 @@ fn sha256以固定大小的區塊串流讀取() {
         "每次讀取的緩衝區都應是固定區塊大小:{:?}",
         r.lens
     );
-    assert!(READ_CHUNK <= 8 << 20, "區塊不得過大");
+    const { assert!(READ_CHUNK <= 8 << 20, "區塊不得過大") };
 }
 
 #[test]
