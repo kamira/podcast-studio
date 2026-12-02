@@ -56,7 +56,12 @@ impl TempDir {
                 } else {
                     "other"
                 };
-                let rel = ent.path().strip_prefix(&self.0).unwrap().display().to_string();
+                let rel = ent
+                    .path()
+                    .strip_prefix(&self.0)
+                    .unwrap()
+                    .display()
+                    .to_string();
                 out.insert(rel, (kind.to_string(), meta.len()));
             }
         }
@@ -229,7 +234,10 @@ fn verify雜湊不符() {
     let dir = ModelsDir::open(tmp.path()).unwrap();
     let err = dir.verify(&ABC).unwrap_err();
     assert!(matches!(err, Error::HashMismatch { .. }), "{err:?}");
-    assert_eq!(err.to_string(), "模型檔 abc.gguf 的 SHA-256 不符,請重新下載。");
+    assert_eq!(
+        err.to_string(),
+        "模型檔 abc.gguf 的 SHA-256 不符,請重新下載。"
+    );
 }
 
 #[test]
@@ -256,7 +264,9 @@ impl<R: Read> Read for Recording<R> {
 
 #[test]
 fn sha256以固定大小的區塊串流讀取() {
-    let data: Vec<u8> = (0..(READ_CHUNK * 2 + 123)).map(|i| (i % 251) as u8).collect();
+    let data: Vec<u8> = (0..(READ_CHUNK * 2 + 123))
+        .map(|i| (i % 251) as u8)
+        .collect();
     let mut r = Recording {
         inner: io::Cursor::new(data.clone()),
         lens: Vec::new(),

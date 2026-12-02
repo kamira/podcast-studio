@@ -13,11 +13,14 @@ use llm::error::Error;
 fn settings_model_name(role: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings.py");
     let text = std::fs::read_to_string(&path).expect("讀不到 repo 根目錄的 settings.py");
-    let roles_at = text.find("\"roles\": {").expect("settings.py 沒有 \"roles\"");
+    let roles_at = text
+        .find("\"roles\": {")
+        .expect("settings.py 沒有 \"roles\"");
     let key = format!("\"{role}\": {{");
     let role_at = roles_at + text[roles_at..].find(&key).expect("settings.py 沒有該角色");
     let marker = "\"model\": \"";
-    let model_at = role_at + text[role_at..].find(marker).expect("角色區塊沒有 model") + marker.len();
+    let model_at =
+        role_at + text[role_at..].find(marker).expect("角色區塊沒有 model") + marker.len();
     let end = model_at + text[model_at..].find('"').expect("model 字串未結束");
     text[model_at..end].to_string()
 }
@@ -45,7 +48,10 @@ fn 寫稿模型與事實f相同() {
         e.sha256,
         "2ca636d9e81d3d23ca9b60c234fe185d30ec082eeba69ce770fdb0c76559a4f5"
     );
-    assert_eq!(e.source_repo, "HauhauCS/Qwen3.5-9B-Uncensored-HauhauCS-Aggressive");
+    assert_eq!(
+        e.source_repo,
+        "HauhauCS/Qwen3.5-9B-Uncensored-HauhauCS-Aggressive"
+    );
     assert_eq!(e.license, "apache-2.0");
 }
 
@@ -78,7 +84,12 @@ fn 兩檔合計位元組數與事實f相同() {
 #[test]
 fn ollama名稱與settings_py的預設值相同() {
     for e in CATALOG {
-        assert_eq!(e.ollama_name, settings_model_name(e.role), "角色 {}", e.role);
+        assert_eq!(
+            e.ollama_name,
+            settings_model_name(e.role),
+            "角色 {}",
+            e.role
+        );
     }
 }
 
