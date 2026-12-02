@@ -2,7 +2,7 @@
 
 - 專案:podcast-studio(本機 AI 模型串接:Podcast 工作室網頁 + local-models MCP 伺服器)
 - 分支(Branch):main
-- 版本:v1.20(變更歷程見 §11)
+- 版本:v1.21(變更歷程見 §11)
 - 日期:2026-10-22
 - 狀態:草稿(v1.0 為導入反推;v1.1 新增 FR-16~23、v1.2 新增 FR-24~30、v1.3 新增 FR-31~34 並修改 FR-16/24;v1.5 修改 FR-21、FR-25、FR-31、FR-34 並新增 ADP-12,待 CHG-20261022-01/04 修訂 2 確認閘;v1.18 架構調整——跨平台、Rust 原生 GUI 應用程式、逐步替換——CHG-20261122-02 確認閘 2026-11-23 由使用者覆核(含修改),草案 PR #152 於 2026-11-23 合入 main(`2f7ce02`),v1.18 新增與改寫的條文自此生效;條文經 ACC-20261123-02 使用者確認)
 - 帳本落點:`docs/`(宣告,非推論。導入時 `docs/` 不存在,無 site generator / 生成產物佔用)
@@ -61,6 +61,8 @@
 | MCP 伺服器 `local_models_mcp.py`(FR-8~13) | **是**(路線圖後段的 `local_models_mcp`、`mcp_registry` 各一筆 CHG,Rust stdio 伺服器,工具契約不變);遷移前 Python 版照常提供 | 與應用程式共用設定資料庫、重型工作鎖與核心;Python 版經 `heavy_lock`(`fcntl`)與 `settings`(`fcntl`)在 Windows 無法執行 | 使用者決定(確認閘 2026-11-23「MCP改為Rust」) |
 | 治理 CI 與審議工具(`scripts/ci/`、`scripts/local_review.py`、`scripts/review_decision.py`、`scripts/check.sh`、`scripts/deploy_local.sh`)與 vendored `.ai-sdlc/` | **否**,本路線圖不遷移,維持 Python / bash;治理工具的調整待 Rust 版本完成、實際跑過、審查沒問題並合進 main 之後,再另開 CHG 進行 | 不是產品;只在 GitHub Actions 的 ubuntu 與使用者本機 macOS 執行;vendored 腳本不得改(CHG-20261022-03 全域約束);遷移不帶來使用者面效益 | 使用者決定(確認閘 2026-11-23「治理工具不遷移」「治理工具的調整待Rust版本完成並跑過後審查沒問題合到main branch再進行調整」) |
 | `setup_breezyvoice.sh` 與 `patches/breezyvoice-mac/` | **否**(不改寫成 Rust);另需三平台的重建方式(FR-15 修改,見 §4.7) | 建置期工具,不是執行期 | 代決,確認閘 2026-11-23 使用者確認 |
+
+> v1.21(CHG-20261202-01;確認閘 2026-12-02 使用者答覆「全部照推薦」):Rust 應用程式的**語言模型推理引擎改為內建**——llama.cpp 以函式庫(`llama-cpp-2`)連進 Rust 應用程式、在行程內載入 GGUF 模型,寫稿(`reason`)與潤飾(`taiwan`)兩個模型隨安裝包附帶於安裝目錄 `models/`,Rust 應用程式不依賴 Ollama 服務。第一步為新 crate `crates/llm` 與命令列驗收工具,列於 CHG-20261122-02 路線圖第 10、11 列之間的「第 11 筆之前置」。上表各列的遷移與否不變;Python 網頁版、Python MCP 與治理工具(`scripts/local_review.py` 的 Ollama 席)過渡期照舊使用 Ollama。生圖、語音、封面字型、ffmpeg 是否內建或隨附,各自另開 CHG。
 
 ## 3. 利害關係人
 
@@ -238,6 +240,7 @@
   - 〔觀察〕現行 Python 版無法在 Windows 原生執行:`heavy_lock`、`project`、`settings` 直接 import `fcntl`,`mcp_registry` 直接 import `pwd`,`studio_server`、`taiwan_ai`、`media`、`local_models_mcp` 經由它們間接失敗;`safe_fs` 依賴 `dir_fd`、`O_NOFOLLOW`、`O_DIRECTORY`(Windows 沒有)。2026-11-22 Windows 上 `scripts/check.sh` 收集階段 22 個錯誤(派發者回報;起草者未重跑)
   - 〔觀察〕mflux 依賴 Apple MLX,只在 Apple Silicon 執行;BreezyVoice 是 PyTorch Python(`tools/BreezyVoice/.venv`),只能以外部程序呼叫;Ollama 跨平台;ffmpeg 目前取自 Python 套件 `imageio_ffmpeg` 附帶的執行檔(`media.py`、`tts_service.py`),不是系統 ffmpeg
   - 〔推論〕GitHub-hosted runner 沒有 GPU、Ollama 與模型檔,CI 只能以替身測試外部引擎;真實引擎的三平台驗證只能在使用者實機上做
+  - 〔使用者決定,v1.21,CHG-20261202-01〕Rust 應用程式不需要 Ollama(語言模型推理引擎內建、模型隨安裝包附帶於 `models/`);Python 網頁版、Python MCP 與治理工具(`scripts/local_review.py` 的 impact、drift 席)仍需要本機 Ollama
 - 待確認(v1.18,需使用者回答;不阻擋確認閘,但對應的路線圖 CHG 開工前要有答案):
   - **Q5** 「高效率」指的是哪些面向,§6.1 效能(待量化)五項指標的目標數字各是多少?(建議:先由路線圖「GUI 框架定案與應用程式殼」那筆 CHG 量出 Python 版基準值,再訂目標)
   - **Q6** 三平台操作驗收用的實機:Windows、Linux 各有哪台機器(CPU、GPU 廠牌與記憶體)?沒有實機的平台是否接受只有 CI 證據?
@@ -259,9 +262,9 @@
 | 跨平台 | 支援 **macOS、Windows、Linux** 三平台;三平台都列為支援平台,並在 CI 矩陣測試(GitHub-hosted `macos-latest`、`windows-latest`、`ubuntu-latest`)。各平台的最低版本、CPU 架構(macOS Intel、Windows / Linux ARM 是否支援)與 Linux 發行版 / 視窗系統〔未知〕(§6 Q7) | 使用者決定(2026-11-22,選「macOS + Windows + Linux (Recommended)」) |
 | 應用程式形態 | Rust **原生 GUI 桌面應用程式**(不用 WebView、不開本機網頁伺服器);前後端分離不是硬性規定,可為單一應用程式 | 使用者決定(2026-11-22,選「純 Rust 原生 GUI」;原話「不必把前後端分離為硬性規定,可為應用程式」) |
 | 效能(待量化) | 「高效率」以下列指標量測,**目標數字〔未知〕待使用者給定**(§6 Q5),在數字給定前只量測、不判通過與否:(1) 冷啟動到首頁可操作的時間;(2) 閒置常駐記憶體(不含 Ollama、BreezyVoice、生圖等外部引擎);(3) 時間軸拖拉片段或關鍵點時,輸入到畫面更新的延遲與幀率(以 2000 片段專案量測);(4) 開啟專案(2000 片段、含波形)到可編輯的時間;(5) 匯出時除 ffmpeg 編碼以外的額外耗時。基準值由路線圖「GUI 框架定案與應用程式殼」那筆 CHG 以現行 Python 網頁版在同一台機器量測 | 使用者原話「架構調整為跨平台 高效率」;指標為代決 |
-| 效能(界線) | 推理、語音合成、生圖的耗時由外部引擎(Ollama、BreezyVoice、mflux / 生圖後端)決定,改寫 Rust **不承諾**縮短 | 〔推論〕外部引擎不在改寫範圍 |
-| 安全(應用程式) | Rust 應用程式**不開任何監聽埠**(取代「網頁只監聽 `127.0.0.1`」);對外連線只允許 Ollama 的 loopback 位址(預設 `127.0.0.1:11434`);MCP 只走 stdio;路徑防護維持「自受信根目錄逐層開啟、不跟隨符號連結、最後一層須為一般檔」的語意,Windows 以對應機制實現(另含 Windows 保留名稱與 `\`、`:` 的名稱檢查) | 代決(CHG-20261122-02 安全影響) |
-| 離線(建置期) | Rust 相依套件於建置期下載(`Cargo.lock` 入 git、版本釘死),執行期不下載任何東西;字型等資源隨程式附帶 | 比照 `setup_breezyvoice.sh` 的建置期例外;代決 |
+| 效能(界線) | 推理、語音合成、生圖的耗時由推理與生成引擎(內建語言模型引擎 llama.cpp、BreezyVoice、mflux / 生圖後端)決定,改寫 Rust **不承諾**縮短 | 〔推論〕這些引擎不在改寫範圍;語言模型引擎改為行程內內建(v1.21,CHG-20261202-01)後仍是第三方 llama.cpp,推理速度不因改寫而改變 |
+| 安全(應用程式) | Rust 應用程式**不開任何監聽埠**(取代「網頁只監聽 `127.0.0.1`」)、**不建立任何網路連線**(含 loopback;語言模型由內建引擎在行程內執行,v1.21);MCP 只走 stdio;路徑防護維持「自受信根目錄逐層開啟、不跟隨符號連結、最後一層須為一般檔」的語意,Windows 以對應機制實現(另含 Windows 保留名稱與 `\`、`:` 的名稱檢查) | 代決(CHG-20261122-02 安全影響);網路連線一句 v1.21 依 CHG-20261202-01 代決 2 改寫(確認閘 2026-12-02 使用者確認) |
+| 離線(建置期) | Rust 相依套件於建置期下載(`Cargo.lock` 入 git、版本釘死),執行期不下載任何東西;字型等資源隨程式附帶;語言模型檔隨安裝包附帶或於安裝期取得,以清單釘定的 SHA-256 核對,執行期不下載(v1.21) | 比照 `setup_breezyvoice.sh` 的建置期例外;代決;模型檔一句依 CHG-20261202-01 代決 8、12 |
 | 資料相容 | 既有 `projects/`(專案檔 schema 2 與 `history/`)、`config/studio.db`(schema 3)、`workflows/` 必須可由 Rust 應用程式直接讀寫,**不得要求使用者重建或手動轉換資料**;過渡期 Python 版與 Rust 版讀寫同一份資料時,彼此的檔案鎖互相排斥 | 代決 |
 | 重型工作互斥(v1.18) | v1.1 的跨行程重型工作鎖擴及 Rust 應用程式:Python 網頁版、Python MCP、Rust 應用程式、Rust MCP 共用同一把鎖(`outputs/.heavy.lock`) | 代決 |
 
@@ -317,7 +320,7 @@
   - **新程式以 Rust 撰寫**;介面為 Rust 原生 GUI 桌面應用程式(框架依 CHG-20261122-02 代決,以路線圖「GUI 框架定案與應用程式殼」CHG 的原型實測定案);前後端分離不是硬性規定。
   - 三平台(macOS、Windows、Linux)都要能建置與執行;平台差異集中在少數模組,以條件編譯或抽象層處理,不在業務邏輯中散布平台判斷。
   - Rust 工具鏈以 `rust-toolchain.toml` 釘版本,`Cargo.lock` 入 git;新增 crate 須在引入它的那筆 CHG 列出用途與授權。
-  - 外部引擎(Ollama、BreezyVoice、mflux、跨平台生圖後端、ffmpeg)一律以**外部程序或 loopback HTTP(只限 Ollama)**呼叫,不以 FFI 嵌入;BreezyVoice 永遠是外部程序。
+  - 外部引擎(Ollama、BreezyVoice、mflux、跨平台生圖後端、ffmpeg)一律以**外部程序或 loopback HTTP(只限 Ollama)**呼叫,不以 FFI 嵌入;BreezyVoice 永遠是外部程序。**例外(v1.21,CHG-20261202-01)**:語言模型推理引擎(llama.cpp,經 `llama-cpp-2`)以 FFI 在 Rust 應用程式行程內嵌入,模型檔隨安裝包附帶於 `models/`;Rust 應用程式不連 Ollama(含 loopback),本條「loopback HTTP(只限 Ollama)」只剩 Python 網頁版、Python MCP 與治理工具過渡期使用。
   - **不得要求使用者重建資料**:Rust 版讀寫既有專案檔、設定資料庫與工作流程 JSON 的格式與 schema 版本,不另立新格式;schema 升級沿用「舊版自動升級、未知版本拒絕」規則,並由引入升級的那筆 CHG 定案。
   - **遷移粒度**:一個 Python 模組(或一個不可再拆的功能單元)一筆 CHG;每筆以並行比對證明 Rust 與 Python 行為等價,Python 網頁版照常運作,Python 產品程式到退役 CHG 才一起刪除(`breezy_worker.py` 不移植)。
   - **治理工具**:治理 CI 與審議工具、vendored `.ai-sdlc/` 不在遷移範圍;治理工具的調整待 Rust 版本完成、實際跑過、審查沒問題並合進 main 之後,再另開 CHG 進行。
@@ -394,3 +397,4 @@
 | v1.18 | 2026-11-22 | 架構調整(草案 PR 合入 main 後生效):§1 新增架構調整目標;§2 新增「遷移範圍」(MCP 伺服器遷移到 Rust、治理 CI 腳本不遷移,均經確認閘使用者決定);§4 新增 4.7「v1.18 架構調整對既有需求的影響」(FR-1、4、10、15、16、17、19、21、22、24、31、32、34、35 保留語意、改寫操作方式,不刪需求);§5 加一行指向 §6.1;§6 新增 6.1「非功能需求:v1.18 新增與改寫」(跨平台三平台、原生 GUI 應用程式、效能指標待量化、應用程式不開監聽埠、建置期離線例外、資料相容、重型工作鎖擴及 Rust);§6 新增 v1.18 限制與待確認 Q5~Q12;§7 註明既有條件適用 Python 版、Rust 版條件由各模組 CHG 寫入;§8「依賴」改為只適用尚未遷移的 Python 模組,新增「技術約束」(新程式以 Rust 撰寫、原生 GUI、前後端分離非硬性規定、一個模組一筆 CHG、治理工具調整待 Rust 版合入 main 後另開 CHG);§9 不改。2026-11-23 確認閘修改:遷移粒度改為一個 Python 模組一筆 CHG、MCP 改為 Rust、治理工具不遷移 | 使用者 2026-11-22 指示與選項(原話見 CHG-20261122-02「## 動機」);CHG-20261122-02 |
 | v1.19 | 2026-11-23 | CI 新增 Rust 三平台檢查:§5「開發流程」列改為五項 check(加 `rust`),來源欄加 CHG-20261123-01;§8 CI/CD 第二點改為五項 check,並補 `rust` 的內容(三平台 Rust 格式、lint、測試、release 建置、比對工具示範與 cargo-deny 稽核,矩陣 job `rust-platform` 的彙總);其餘各節不改(§6.1「跨平台」已寫 CI 矩陣三平台)。v1.18 原文——§5 列:「\| 開發流程(v1.4) \| merge 前 CI 全綠:`document`、`chg`、`program`、`review` 四項 check 全部通過才能 merge 進 main;由 main ruleset 強制 \| CHG-20261022-03 / DIR-2 \|」;§8 第二點:「merge 前 `document`、`chg`、`program`、`review` 四項 check 必須全部通過。`review` 檢查看擁有者對目前 head 的六席意見留言,以及排在其後、CHG 相同的統整判定留言(`review-decision` 標記)為 `merge`(DIR-6,CHG-20261028-02);各席判決為意見,不具否決效力。」 | CHG-20261123-01 代決 14 |
 | v1.20 | 2026-11-24 | §5「相容性」列的 uv 路徑改以 `~` 表示家目錄(原文寫的是含作業系統帳號名稱的絕對路徑),並註明帳本路徑寫法見 KN-3;需求內容不變 | 使用者 2026-11-24 指示「改成~」;CHG-20261124-02 |
+| v1.21 | 2026-12-03 | Rust 應用程式的語言模型推理引擎改為行程內內建、模型隨安裝包附帶(Rust 應用程式不依賴 Ollama):§2「遷移範圍」表後加註;§6「限制與假設(v1.18)」補一點(Rust 應用程式不需要 Ollama,Python 網頁版、MCP 與治理工具仍需要);§6.1「效能(界線)」引擎改列「內建語言模型引擎 llama.cpp、BreezyVoice、mflux / 生圖後端」、「安全(應用程式)」對外連線改為不建立任何網路連線、「離線(建置期)」補模型檔取得與 SHA-256 核對;§8「技術約束」第 4 點加語言模型推理引擎 FFI 內嵌的例外;其餘各節不改。v1.20 原文——§6.1「效能(界線)」列:「\| 效能(界線) \| 推理、語音合成、生圖的耗時由外部引擎(Ollama、BreezyVoice、mflux / 生圖後端)決定,改寫 Rust **不承諾**縮短 \| 〔推論〕外部引擎不在改寫範圍 \|」;§6.1「安全(應用程式)」列要求欄前段:「Rust 應用程式**不開任何監聽埠**(取代「網頁只監聽 `127.0.0.1`」);對外連線只允許 Ollama 的 loopback 位址(預設 `127.0.0.1:11434`);MCP 只走 stdio;」,來源等級欄:「代決(CHG-20261122-02 安全影響)」;§6.1「離線(建置期)」列:「\| 離線(建置期) \| Rust 相依套件於建置期下載(`Cargo.lock` 入 git、版本釘死),執行期不下載任何東西;字型等資源隨程式附帶 \| 比照 `setup_breezyvoice.sh` 的建置期例外;代決 \|」;§8「技術約束」第 4 點:「外部引擎(Ollama、BreezyVoice、mflux、跨平台生圖後端、ffmpeg)一律以**外部程序或 loopback HTTP(只限 Ollama)**呼叫,不以 FFI 嵌入;BreezyVoice 永遠是外部程序。」 | 使用者 2026-12-02 原話「能不能採取不要ollama 直接將相關模型鑲嵌進去?」;確認閘 2026-12-02 原話「全部照推薦」;CHG-20261202-01 代決 2、3、8、12 |
