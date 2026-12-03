@@ -1,0 +1,28 @@
+[package]
+name = "llm"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "內建語言模型引擎:模型清單、模型目錄、完整性檢查與行程內 llama.cpp(taiwan_ai.chat 的 Rust 版,CHG-20261202-01)"
+# 不發佈;授權宣告與路線圖第 24 筆一併決定。cargo-deny 的 [licenses.private] 依此略過本 crate
+publish = false
+
+# 相依(CHG-20261202-01 代決 4、8):
+# - llama-cpp-2 以 =0.1.161 釘版(Cargo.lock 入 git);套件內含 llama.cpp 原始碼,建置期以 CMake 編譯、不連網。
+#   預設 features(`common`)保留:T3 套用 GGUF 內嵌的 Jinja 對話範本與 Qwen 的思考開關需要 llama.cpp 的 common 函式庫
+#   (代決 9);CPU 後端為預設,顯示卡後端以本 crate 的 features 轉接(代決 5)。
+# - project 只用 sha256(串流 SHA-256,無第三方相依)。
+# path 相依須帶 version(cargo-deny bans.wildcards = "deny";CHG-20261124-01 合併 PR #174 的教訓)。
+[dependencies]
+llama-cpp-2 = "=0.1.161"
+project = { path = "../project", version = "=0.0.0" }
+
+# 顯示卡後端(代決 5):預設不開;Windows 發行建置開 cuda、macOS 發行建置開 metal。CI 三平台只建 CPU 版。
+[features]
+default = []
+cuda = ["llama-cpp-2/cuda"]
+metal = ["llama-cpp-2/metal"]
+
+[lib]
+name = "llm"
+path = "src/lib.rs"

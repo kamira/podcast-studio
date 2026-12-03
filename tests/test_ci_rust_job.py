@@ -195,6 +195,20 @@ def test_rust_platform_steps_cover_all_checks():
     assert "actions/setup-python@" in block and 'python-version: "3.11"' in block
 
 
+def test_rust_platform_runs_llm_link_check_on_all_platforms():
+    # CHG-20261202-01 T2:安全影響 (c) 的守門——三平台都檢查 llm 連結產物不含網路程式碼
+    # (使用者 2026-12-03「接受現況，記錄在 CHG 並加 CI 檢查」)
+    block = job_block("rust-platform")
+    steps = re.split(r"^      - ", block, flags=re.M)[1:]
+    link_steps = [s for s in steps if "scripts/ci/llm_link_check.py" in s]
+    assert len(link_steps) == 1, "rust-platform 須有一個 llm 連結產物檢查步驟"
+    step = link_steps[0]
+    assert "run: python scripts/ci/llm_link_check.py" in step
+    assert "if:" not in step, "連結產物檢查須在三平台都執行"
+    names = [s.split("\n", 1)[0] for s in steps]
+    assert names.index(step.split("\n", 1)[0]) == names.index("name: 測試") + 1, "須緊接在測試步驟之後"
+
+
 def test_every_cargo_command_except_fmt_is_locked():
     seen = 0
     for script in run_scripts(ci_text()):

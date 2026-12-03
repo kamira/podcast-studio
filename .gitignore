@@ -24,3 +24,6 @@ projects/
 
 # Rust 建置產物(cargo,CHG-20261123-01 T1)
 /target/
+
+# 隨附的語言模型檔(GGUF,兩檔約 10.5 GB)不入 git;開發時以 --models-dir 指向此目錄(CHG-20261202-01)
+models/
