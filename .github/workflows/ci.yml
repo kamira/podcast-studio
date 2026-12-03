@@ -233,6 +233,9 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: 測試
         run: cargo test --workspace --locked
+      - name: llm 連結產物不含網路程式碼(CHG-20261202-01 安全影響 (c))
+        # llama.cpp 的下載程式碼(httplib)留在靜態庫,不得被連進執行檔;腳本以 cargo test -p llm --locked --no-run 取得測試執行檔
+        run: python scripts/ci/llm_link_check.py
       - name: release 建置
         run: cargo build --workspace --release --locked
       - name: 比對工具示範(demo.parse_count 須一致、demo.parse_count_drift 須回報 edge_1000 不一致)
