@@ -27,7 +27,11 @@ fn fixture(name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/template")
         .join(format!("{name}.txt"));
-    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("讀不到 {}:{e}", path.display()))
+    // Windows 上 git 的 `core.autocrlf=true`(GitHub Actions windows 格預設)會把 fixture 換成 CRLF;
+    // fixture 一律以 LF 產生,這裡只還原 fixture 端,渲染結果不正規化(手寫範本若產生 CRLF 仍會失敗)。
+    std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("讀不到 {}:{e}", path.display()))
+        .replace("\r\n", "\n")
 }
 
 fn check(template: ChatTemplate, tag: &str) {
