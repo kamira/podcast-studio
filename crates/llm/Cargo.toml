@@ -15,13 +15,15 @@ publish = false
 #   仍 LLAMA_BUILD_COMMON=ON、下載程式碼照舊編譯,唯一效果是 GGML_OPENMP=OFF。下載程式碼不在最終執行檔,由 CI 的
 #   scripts/ci/llm_link_check.py 守住(T2 F-1)。CPU 後端為預設,顯示卡後端以本 crate 的 features 轉接(代決 5);
 #   另注意 llama-cpp-2 對 macOS arm64 目標無條件開 metal。
-# - project 只用 sha256(串流 SHA-256,無第三方相依)。
+# - project 只用 sha256(串流 SHA-256,無第三方相依)與 pystr(T3 補記:post::strip_think 以 project::pystr::py_strip
+#   重現 Python str.strip() 的空白字元集)。
 # path 相依須帶 version(cargo-deny bans.wildcards = "deny";CHG-20261124-01 合併 PR #174 的教訓)。
 [dependencies]
 llama-cpp-2 = "=0.1.161"
 project = { path = "../project", version = "=0.0.0" }
 
-# 顯示卡後端(代決 5):預設不開;Windows 發行建置開 cuda、macOS 發行建置開 metal。CI 三平台只建 CPU 版。
+# 顯示卡後端(代決 5):預設不開;Windows 發行建置開 cuda、macOS 發行建置開 metal。CI 三平台不開本 crate 的 features;
+# T3 補記(2026-12-05,依使用者決定):llama-cpp-2 對 macOS arm64 無條件開 metal,CI macOS 格實際建置 Metal 版,使用者接受。
 [features]
 default = []
 cuda = ["llama-cpp-2/cuda"]
