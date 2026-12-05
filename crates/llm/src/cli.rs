@@ -396,7 +396,7 @@ fn parse(args: &[OsString], catalog: &[ModelEntry]) -> std::result::Result<Parse
         };
         let prompt = read_text(&prompt_file, "提示檔")?;
         let system = match system_file {
-            Some(p) => read_text(&p, "system 檔")?,
+            Some(p) => read_text(&p, "系統提示檔")?,
             None => String::new(),
         };
         Action::Generate(GenerateArgs {
