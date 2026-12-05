@@ -9,7 +9,9 @@ llm_link_check.py — 確認 `crates/llm` 的連結產物不含網路程式碼 /
 並以本檢查守住最終執行檔(原話「接受現況，記錄在 CHG 並加 CI 檢查」)。
 
 檢查對象:預設以 `cargo test -p llm --locked --no-run --message-format=json` 建置並取出 package `llm`
-的每個測試執行檔(連結 llama.cpp 的最終產物);也可用 `--exe` 直接指定檔案。
+的每個測試執行檔與 bin 執行檔 `llm-check`(連結 llama.cpp 的最終產物;`cargo test --no-run` 會一併建置
+整合測試用的 bin,CHG-20261202-01 T4);傳 `-- --release`(與 `--features cuda`)即檢查 release 建置的同一組
+產物。也可用 `--exe` 直接指定檔案。
 
 每個檔案的判定(任一命中即失敗):
   1. 動態相依含網路函式庫:Windows 以內建 PE 匯入表解析(不需要 dumpbin);Linux 以 `readelf -d`
@@ -216,7 +218,12 @@ def llm_test_executables(lines: list[str]) -> list[str]:
         if msg.get("reason") != "compiler-artifact" or not msg.get("executable"):
             continue
         pkg = msg.get("package_id", "")
-        if re.search(r"[/\\]crates[/\\]llm#", pkg) and (msg.get("profile") or {}).get("test"):
+        if not re.search(r"[/\\]crates[/\\]llm#", pkg):
+            continue
+        # 測試執行檔(profile.test)與 bin 執行檔(llm-check,CHG-20261202-01 T4)都是連結 llama.cpp 的最終產物
+        is_test = (msg.get("profile") or {}).get("test")
+        is_bin = "bin" in ((msg.get("target") or {}).get("kind") or [])
+        if is_test or is_bin:
             out.append(msg["executable"])
     return out
 
@@ -267,7 +274,7 @@ def main(argv: list[str]) -> int:
     try:
         exes = args.exe or cargo_executables(args.cargo_args)
         if not exes:
-            print("錯誤:找不到任何 llm 測試執行檔", file=sys.stderr)
+            print("錯誤:找不到任何 llm 測試或 bin 執行檔", file=sys.stderr)
             return 2
         failed = False
         for exe in exes:
