@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use llm::catalog::{self, ModelEntry};
+use llm::catalog::{self, ChatTemplate, ModelEntry};
 use llm::error::Error;
 use llm::models_dir::{self, ModelsDir, READ_CHUNK};
 
@@ -90,6 +90,7 @@ const ABC: ModelEntry = ModelEntry {
     source_repo: "test/test",
     revision: None,
     license: "apache-2.0",
+    template: ChatTemplate::Qwen35,
 };
 
 #[test]
