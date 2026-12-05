@@ -1,7 +1,7 @@
 //! 錯誤型別與繁體中文訊息(CHG-20261202-01 代決 7、「### 錯誤訊息清單」)。
 //!
 //! `Display` 逐字對應 CHG「### 錯誤訊息清單」;`{目錄}` 以 [`std::path::Path::display`] 代入。訊息只含檔名、
-//! 目錄、位元組數與原因,不含模型內容。T2 補記的兩則(讀取失敗、推理引擎初始化失敗)同步回寫於該表。
+//! 目錄、位元組數與原因,不含模型內容。T2 補記的兩則(讀取失敗、推理引擎初始化失敗)與 T3 補記的兩則(取消、產生失敗)同步回寫於該表。
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -59,6 +59,25 @@ pub enum Error {
         /// 原因。
         reason: String,
     },
+    /// llama.cpp 載入模型失敗。
+    Load {
+        /// 檔名。
+        file_name: &'static str,
+        /// 原因。
+        reason: String,
+    },
+    /// 產生文字超過時限(預設 1800 秒,對應 Python `chat()` 的逾時)。
+    Timeout {
+        /// 時限秒數。
+        secs: u64,
+    },
+    /// 呼叫端設定了取消旗標(T3 補記)。
+    Cancelled,
+    /// 產生文字過程中 llama.cpp 回報錯誤(分詞、解碼、context 建立等;T3 補記)。
+    Generate {
+        /// 原因。
+        reason: String,
+    },
 }
 
 /// `llm` 的結果型別。
@@ -108,6 +127,10 @@ impl fmt::Display for Error {
                 write!(f, "無法讀取模型檔 {file_name}:{source}")
             }
             Self::BackendInit { reason } => write!(f, "無法初始化推理引擎:{reason}"),
+            Self::Load { file_name, reason } => write!(f, "無法載入模型 {file_name}:{reason}"),
+            Self::Timeout { secs } => write!(f, "模型產生文字逾時({secs} 秒),已中止。"),
+            Self::Cancelled => write!(f, "已取消模型產生文字。"),
+            Self::Generate { reason } => write!(f, "模型產生文字失敗:{reason}"),
         }
     }
 }
