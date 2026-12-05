@@ -19,6 +19,7 @@
 > 2026-11-28 依 CHG-20261128-01 結構文件更新(T6):「專案資料」節補 Rust 寫入規則(與 Python 逐步相同的存檔流程、暫存檔命名與原子取代、硬連結封存、嚴格遞增時間戳、輪替的刪除選取規則、新名稱經 `normalize_new_name`、D-5 與 D-7、D-10)。
 > 2026-11-28 依 CHG-20261128-01 結構文件更新(T7):「專案資料」節補回收與清理兩版相同的規則(回收名稱與不覆蓋、30 天清除的選取規則、`tmp/` 清空、連結不跟隨與拒絕處理、`rmtree` 中途失敗不還原、Windows 上的鎖外重試與 D-8、D-9、D-11)。
 > 2026-12-01 依 CHG-20261128-01 結構文件更新(DIR-5 一次修正):回收段補 macOS / Linux 改名回 `PermissionDenied` 時同樣鎖外重試並回「專案正在使用中」。
+> 2026-12-05 依 CHG-20261202-01 結構文件更新(T4):新增「模型目錄 `models/`」節(Rust 內建語言模型引擎的 GGUF 模型檔;清單在 `crates/llm/src/catalog.rs`;不入 git)。
 
 〔觀察〕持久化資料有五類:設定資料庫 `config/studio.db`(使用者資料,不入 git)、工作流程 JSON(`workflows/`)、專案資料 `projects/`(使用者資料,不入 git;CHG-20261022-04)、`outputs/` 下的產出檔與上傳檔、程式內常數。流程執行中的文字(文案、標題、prompt)只存在伺服器記憶體中的執行事件(最近 20 次 run)與瀏覽器畫布上,另存工作流程時隨節點參數或釘住的編輯值寫入 JSON。
 
@@ -133,6 +134,20 @@ JSON 物件,未知鍵一律拒絕;`schema_version` 為 2,舊版 1 載入時在�
 | `WAV_MAX_CHUNKS` | 1024 | `wav_seconds()` 最多走訪的 RIFF chunk 數,超過丟 `ValueError` |
 | `_WAV_FMT_MAX` | 64 | `fmt ` chunk 最多讀進記憶體的位元組數 |
 | `VIDEO_W` / `VIDEO_H` | 1920 / 1080 | 影片與封面尺寸 |
+
+### 模型目錄 `models/`(GGUF 模型檔,不入 git)〔觀察〕`crates/llm`(CHG-20261202-01)
+
+Rust 內建語言模型引擎(`crates/llm`)與命令列驗收工具 `llm-check` 讀取的模型檔。Python 網頁版、Python MCP 與治理工具過渡期照舊經 Ollama,不讀這個目錄。
+
+| 角色 | 檔名 | 位元組數 | 來源(Hugging Face repo@修訂版號) | 授權 |
+|------|------|----------|-----------------------------------|------|
+| `reason`(寫稿) | `Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf` | 5,627,044,224 | `HauhauCS/Qwen3.5-9B-Uncensored-HauhauCS-Aggressive@0a41c688…` | `apache-2.0` |
+| `taiwan`(潤飾) | `Llama-Breeze2-8B-Instruct-text-only.Q4_K_M.gguf` | 4,920,738,272 | `mradermacher/Llama-Breeze2-8B-Instruct-text-only-GGUF@8938b48a…` | `llama3.2`(量化 repo 未填,取上游) |
+
+- 〔觀察〕清單(檔名、位元組數、SHA-256、來源與修訂版號、授權、Ollama 名稱、對話範本種類)是 `crates/llm/src/catalog.rs` 的常數表 `CATALOG`,不讀外部設定檔;`reason_heavy`(27B)不列入(代決 7、確認閘 Q7)。上表的完整 SHA-256 與修訂版號以該檔為準。
+- 〔觀察〕位置:命令列 `--models-dir <目錄>` → 執行檔所在目錄下的 `models/`;不讀環境變數、不搜尋家目錄或 Ollama 快取。開發時以 `--models-dir` 指向 repo 根目錄的 `models/` 或其他目錄(`.gitignore` 有 `models/`,模型檔不入 git)。之後由安裝包隨附(打包筆);目前由使用者自行下載放入。
+- 〔觀察〕完整性:每次載入前檢查存在、一般檔(不跟隨連結)、位元組數;完整 SHA-256 只在 `llm-check verify` 計算(串流,1 MiB 區塊);載入時另比對 GGUF 內嵌對話範本的 SHA-256,不同即拒絕載入(T3)。
+- 〔觀察〕程式只讀這個目錄,不建立、不改動、不刪除其中任何檔案;清單外的檔案不讀。
 
 ### 導入時已存在的產出檔(不入 git,僅記錄)〔觀察〕
 `outputs/test_tts.wav`、`outputs/anime_pinup.png`、`outputs/test_flux.png`——檔名不符上表樣式,〔推論〕為手動測試留下。

@@ -148,6 +148,23 @@ class CargoMessagesTest(unittest.TestCase):
         ]
         self.assertEqual(llc.llm_test_executables(lines), ["/t/smoke-1", "/t/catalog-2", "/t/models_dir-3"])
 
+    def test_也挑llm的bin執行檔(self):
+        # CHG-20261202-01 T4:llm-check 本身(bin、profile.test 為 false)也是連結 llama.cpp 的最終產物,要一併檢查;
+        # 其他 package 的 bin、llm 的 build script 不挑
+        def art(pkg_id, exe, kind, test):
+            return json.dumps({"reason": "compiler-artifact", "package_id": pkg_id,
+                               "target": {"kind": kind, "name": "x"},
+                               "profile": {"test": test}, "executable": exe})
+        lines = [
+            art("path+file:///w/crates/llm#0.0.0", "/t/llm-check", ["bin"], False),
+            art("path+file:///w/crates/llm#0.0.0", "/t/llm_check-5", ["bin"], True),
+            art("path+file:///w/crates/llm#0.0.0", "/t/cli-6", ["test"], True),
+            art("path+file:///w/crates/llm#0.0.0", None, ["lib"], False),
+            art("path+file:///w/crates/llm#0.0.0", "/t/build-script-build", ["custom-build"], False),
+            art("path+file:///w/crates/studio-core#0.0.0", "/t/studio", ["bin"], False),
+        ]
+        self.assertEqual(llc.llm_test_executables(lines), ["/t/llm-check", "/t/llm_check-5", "/t/cli-6"])
+
 
 if __name__ == "__main__":
     unittest.main()

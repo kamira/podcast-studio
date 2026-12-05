@@ -17,6 +17,7 @@
 > 2026-11-28 依 CHG-20261128-01 結構文件更新(T6):Rust workspace 段補 `project` 的寫入 API(`project::write`)同樣沒有產品呼叫端、只在測試與比對單元的暫存目錄內寫入;新增「CHG-20261128-01:Rust 存檔流程」流程圖(與 Python `save` 逐步相同)。
 > 2026-12-01 依 CHG-20261128-01 結構文件更新(DIR-5 一次修正):「使用者 Mac 唯讀比對」流程補專案 0 個或找不到 `projects/` 時結論不通過。
 > 2026-12-05 依 CHG-20261202-01 結構文件更新(T3):相依方向補 Rust `llm` → `llama-cpp-2`、`project`(`sha256`、`pystr`);外部引擎列註明 Rust 應用程式的語言模型不需要 Ollama,Python 版與治理工具仍需要。
+> 2026-12-05 依 CHG-20261202-01 結構文件更新(T4):相依方向補命令列驗收工具 `llm-check`(`crates/llm/src/bin/llm-check.rs`)→ `llm::cli` → `llm` 的清單、模型目錄與推理引擎,為 `llm` 目前唯一的呼叫端。
 
 ## 分層 / 模組
 
@@ -319,7 +320,7 @@ flowchart LR
 
 〔觀察〕Rust workspace(CHG-20261128-01 T4):`project`(`crates/project`,`project.py` 的 Rust 版)→ `studio-core`(`names`、`value_checks`)、`safe-fs`;`parity` → `project`。Rust `project` **目前沒有產品呼叫端**——網頁、MCP 伺服器與上列 Python 流程都不變,仍只經 `project.py` 存取 `projects/`;唯一的執行檔 `project-readonly-dump` 只供下節的唯讀比對使用。T6 起 `project` 也有寫入 API(`project::write`:`save`、`update`、`restore`、`create`),同樣沒有產品呼叫端,目前只在測試與比對單元自己排他建立的暫存目錄內寫入;流程見「CHG-20261128-01:Rust 存檔流程」。
 
-〔觀察〕Rust workspace(CHG-20261202-01 T3):`llm`(`crates/llm`,`taiwan_ai.chat` / `unload_llms` 的 Rust 版)→ `llama-cpp-2`(第三方,內含 llama.cpp C/C++ 原始碼,行程內執行)、`project`(只用 `sha256` 與 `pystr`:模型檔與內嵌範本的 SHA-256、Python `str.strip()` 的空白字元集)。`llm` **目前沒有產品呼叫端**(命令列驗收工具 `llm-check` 由 T4 加入),不建立任何網路連線、不讀寫模型目錄以外的檔案;Python `taiwan_ai.chat()` 照舊經 Ollama。
+〔觀察〕Rust workspace(CHG-20261202-01 T3):`llm`(`crates/llm`,`taiwan_ai.chat` / `unload_llms` 的 Rust 版)→ `llama-cpp-2`(第三方,內含 llama.cpp C/C++ 原始碼,行程內執行)、`project`(只用 `sha256` 與 `pystr`:模型檔與內嵌範本的 SHA-256、Python `str.strip()` 的空白字元集)。`llm` **目前沒有產品呼叫端**,唯一的呼叫端是同 crate 的命令列驗收工具 `llm-check`(T4:`src/bin/llm-check.rs` → `llm::cli::run` → `catalog`、`models_dir`、`engine::Engine` / `LlamaGenerator`;子命令 `list`、`verify`、`generate`,只讀 `--models-dir`(未指定時程式旁的 `models/`)、`--prompt-file`、`--system-file`,不讀寫 `projects/`、`config/`、`outputs/`,不取重型工作鎖,代決 11、15),不建立任何網路連線、不讀寫模型目錄以外的檔案;Python `taiwan_ai.chat()` 照舊經 Ollama。
 
 〔觀察〕耦合點:`media.py` 直接讀 `taiwan_ai` 的模組層常數(`OUT`、`MFLUX`)與函式(`role_config`、`reserve`、`unload_llms`);`roles.image` 的讀取端是 `media.generate_image()`、`roles.voice` 的讀取端是 `taiwan_ai.speak()`,兩者每次呼叫經 `taiwan_ai.role_config()` → `settings.load()` 讀一次,網頁與 MCP 兩個行程都經這兩個函式(CHG-20261026-01 T1、T2);設定資料(`config/studio.db`)是網頁與 MCP 兩個行程共享的**資料契約**,只經 `settings.py` 存取(CHG-20261022-01 Global Constraints)。
 
