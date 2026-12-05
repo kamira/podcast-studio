@@ -1,0 +1,34 @@
+[package]
+name = "llm"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "內建語言模型引擎:模型清單、模型目錄、完整性檢查與行程內 llama.cpp(taiwan_ai.chat 的 Rust 版,CHG-20261202-01)"
+# 不發佈;授權宣告與路線圖第 24 筆一併決定。cargo-deny 的 [licenses.private] 依此略過本 crate
+publish = false
+
+# 相依(CHG-20261202-01 代決 4、8):
+# - llama-cpp-2 以 =0.1.161 釘版(Cargo.lock 入 git);套件內含 llama.cpp 原始碼,建置期以 CMake 編譯、不連網。
+#   預設 features(`common`、`openmp`)保留。T3 補記(使用者 2026-12-05 決定還原預設):0.1.161 的安全 API 不提供 Jinja
+#   範本(對話範本改在 src/chat.rs 手寫重現),但 `default-features = false` 也關不掉 llama.cpp 的 common 函式庫——
+#   llama-cpp-2 以預設 features 相依 llama-cpp-sys-2,sys 的 default = ["common"],Cargo 的 feature 只能聯集;實測關掉後
+#   仍 LLAMA_BUILD_COMMON=ON、下載程式碼照舊編譯,唯一效果是 GGML_OPENMP=OFF。下載程式碼不在最終執行檔,由 CI 的
+#   scripts/ci/llm_link_check.py 守住(T2 F-1)。CPU 後端為預設,顯示卡後端以本 crate 的 features 轉接(代決 5);
+#   另注意 llama-cpp-2 對 macOS arm64 目標無條件開 metal。
+# - project 只用 sha256(串流 SHA-256,無第三方相依)與 pystr(T3 補記:post::strip_think 以 project::pystr::py_strip
+#   重現 Python str.strip() 的空白字元集)。
+# path 相依須帶 version(cargo-deny bans.wildcards = "deny";CHG-20261124-01 合併 PR #174 的教訓)。
+[dependencies]
+llama-cpp-2 = "=0.1.161"
+project = { path = "../project", version = "=0.0.0" }
+
+# 顯示卡後端(代決 5):預設不開;Windows 發行建置開 cuda、macOS 發行建置開 metal。CI 三平台不開本 crate 的 features;
+# T3 補記(2026-12-05,依使用者決定):llama-cpp-2 對 macOS arm64 無條件開 metal,CI macOS 格實際建置 Metal 版,使用者接受。
+[features]
+default = []
+cuda = ["llama-cpp-2/cuda"]
+metal = ["llama-cpp-2/metal"]
+
+[lib]
+name = "llm"
+path = "src/lib.rs"

@@ -195,6 +195,37 @@ def test_rust_platform_steps_cover_all_checks():
     assert "actions/setup-python@" in block and 'python-version: "3.11"' in block
 
 
+def test_rust_platform_runs_llm_link_check_on_all_platforms():
+    # CHG-20261202-01 T2:安全影響 (c) 的守門——三平台都檢查 llm 連結產物不含網路程式碼
+    # (使用者 2026-12-03「接受現況，記錄在 CHG 並加 CI 檢查」)
+    block = job_block("rust-platform")
+    steps = re.split(r"^      - ", block, flags=re.M)[1:]
+    # dev 建置的檢查(不帶 --exe,由腳本以 cargo test -p llm --no-run 取得產物);
+    # release 建置的檢查另見下一個測試(CHG-20261202-01 DIR-5)
+    link_steps = [s for s in steps if "scripts/ci/llm_link_check.py" in s and "--exe" not in s]
+    assert len(link_steps) == 1, "rust-platform 須有一個 llm 連結產物檢查步驟"
+    step = link_steps[0]
+    assert "run: python scripts/ci/llm_link_check.py" in step
+    assert "if:" not in step, "連結產物檢查須在三平台都執行"
+    names = [s.split("\n", 1)[0] for s in steps]
+    assert names.index(step.split("\n", 1)[0]) == names.index("name: 測試") + 1, "須緊接在測試步驟之後"
+
+
+def test_rust_platform_checks_release_llm_check_on_all_platforms():
+    # CHG-20261202-01 DIR-5:release 建置產生的 target/release/llm-check 也要守住
+    # (使用者 2026-12-05 選「Add it in cleanup (Recommended)」)
+    block = job_block("rust-platform")
+    steps = re.split(r"^      - ", block, flags=re.M)[1:]
+    rel_steps = [s for s in steps if "scripts/ci/llm_link_check.py" in s and "--exe" in s]
+    assert len(rel_steps) == 1, "rust-platform 須有一個檢查 release 建置 llm-check 的步驟"
+    step = rel_steps[0]
+    assert "target/release/llm-check" in step
+    assert "if:" not in step, "release 產物檢查須在三平台都執行"
+    assert "continue-on-error" not in step
+    names = [s.split("\n", 1)[0] for s in steps]
+    assert names.index(step.split("\n", 1)[0]) == names.index("name: release 建置") + 1, "須緊接在 release 建置之後"
+
+
 def test_every_cargo_command_except_fmt_is_locked():
     seen = 0
     for script in run_scripts(ci_text()):
