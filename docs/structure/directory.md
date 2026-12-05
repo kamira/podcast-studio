@@ -35,6 +35,7 @@
 > 2026-12-03 依 CHG-20261202-01 結構文件更新(T2):新增 workspace 成員 `crates/llm/`(內建語言模型引擎:模型清單、模型目錄、完整性檢查、CPU 後端冒煙;相依 `llama-cpp-2` =0.1.161(內含 llama.cpp C/C++ 原始碼)與 `project`(只用 `sha256`))與 `features/llm_rust.feature`;`.gitignore` 新增 `models/`(隨附模型檔不入 git);`Cargo.lock` 新增 42 個 package(`llm`、`llama-cpp-2`、`llama-cpp-sys-2` 與傳遞相依,既有 package 版本不變);`scripts/ci/` 新增 `llm_link_check.py`(llm 連結產物不含網路程式碼的檢查)與其測試 `tests/ci/test_llm_link_check.py`;`.github/workflows/ci.yml` 的 `rust-platform` 在測試步驟後加一步執行該檢查(使用者 2026-12-03 決定,見 CHG 派發記錄 T2 列)。
 > 2026-12-05 依 CHG-20261202-01 結構文件更新(T3):`crates/llm/` 新增 `src/engine.rs`、`src/chat.rs`、`src/post.rs`、`tests/{chat,post,engine_fake,template,real_model}.rs` 與 `tests/fixtures/template/`(12 個預期提示字串);模型清單填入兩個來源 repo 的修訂版號與對話範本種類;`project` 相依另用 `pystr`。
 > 2026-12-05 依 CHG-20261202-01 結構文件更新(T4):`crates/llm/` 新增 `src/cli.rs`(`llm-check` 的參數解析與輸出,供測試注入清單與替身)、`src/bin/llm-check.rs`(命令列驗收工具執行檔)、`tests/cli.rs`(執行檔端到端與注入清單);`scripts/ci/llm_link_check.py` 的檢查對象加入 llm 的 bin 執行檔 `llm-check`,`tests/ci/test_llm_link_check.py` 補一個測試;`features/llm_rust.feature` 補 T4 場景。
+> 2026-12-05 依 CHG-20261202-01 DIR-5 一次修正:`.github/workflows/ci.yml` 的 `rust-platform` 在「release 建置」後再加一步,以 `scripts/ci/llm_link_check.py --exe` 檢查發行執行檔 `target/release/llm-check`(使用者 2026-12-05 決定);`tests/test_ci_rust_job.py` 補一個結構測試。
 
 ## 樹狀
 
@@ -204,7 +205,7 @@ podcast-studio/
 | `docs/changes/screens/` | 給統整席核對的畫面截圖(`<CHG-ID>/<task>-<原檔名>`,由派發者自 `outputs/ui_check/` 複製並 commit 進該 PR,DIR-6 第 11 條) | 檔名不符 `CHG-*.md`,不受 `doc_integrity_check` 的 CHG 欄位檢查與 `plan_check_changed.py` 檢查;`docs/` 下非 `*.py`、`*.sh`,屬 `review_gate.py` 免審議路徑;截圖隨 repo 公開(CHG-20261030-02) | 〔推論〕(本筆不建目錄,第一個使用者建立) |
 | `tests/ci/` | `scripts/` 的單元測試 | `python3 -m unittest discover -s tests/ci -v`(`./scripts/check.sh` 也會一併收集) | 〔觀察〕 |
 | `.ai-sdlc/` | vendored ai-sdlc v1.66.0:`skills/ai-sdlc-autopilot/{scripts,assets}`、`SHA256SUMS`、`README.md` | 內容一律不修改;版本與來源記在 `.ai-sdlc/README.md` | 〔觀察〕 |
-| `.github/workflows/ci.yml` | GitHub Actions CI:`document`、`chg`、`program`、`review`、`rust-platform`(Rust 三平台矩陣:ubuntu、macos、windows;測試後以 `scripts/ci/llm_link_check.py` 確認 llm 連結產物不含網路程式碼,CHG-20261202-01)、`rust`(彙總)六個 job | main ruleset 要求五項全過(`document`、`chg`、`program`、`review`、`rust`;現為四項,`rust` 於 CHG-20261123-01 合併 PR 合入 main 後由使用者加入 ruleset,執行計畫第 8 步;ACC observe (4) 以唯讀讀取 ruleset 確認);`rust-platform` 各格的檢查名稱不列入 ruleset | 〔觀察〕;CHG-20261123-01 T3 |
+| `.github/workflows/ci.yml` | GitHub Actions CI:`document`、`chg`、`program`、`review`、`rust-platform`(Rust 三平台矩陣:ubuntu、macos、windows;測試後以 `scripts/ci/llm_link_check.py` 確認 llm 連結產物不含網路程式碼、release 建置後以同一腳本 `--exe` 檢查 `target/release/llm-check`,CHG-20261202-01)、`rust`(彙總)六個 job | main ruleset 要求五項全過(`document`、`chg`、`program`、`review`、`rust`;現為四項,`rust` 於 CHG-20261123-01 合併 PR 合入 main 後由使用者加入 ruleset,執行計畫第 8 步;ACC observe (4) 以唯讀讀取 ruleset 確認);`rust-platform` 各格的檢查名稱不列入 ruleset | 〔觀察〕;CHG-20261123-01 T3 |
 
 ## 命名與放置規則
 
