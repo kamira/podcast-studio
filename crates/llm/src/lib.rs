@@ -10,6 +10,7 @@
 //! - [`post`]:思考段去除與 Python `str.strip()`(代決 9,T3)。
 //! - [`engine`]:推理引擎 [`engine::Engine`](最多一個已載入模型、`unload`、逾時與取消)、推理抽象
 //!   [`engine::TextGenerator`] 與 llama.cpp 實作 [`engine::LlamaGenerator`](代決 5、9、10、14,T3)。
+//! - [`cli`]:命令列驗收工具 `llm-check`(`list`、`verify`、`generate`)的參數解析與輸出(代決 11,T4)。
 //! - [`error`]:[`Error`] 與逐字的繁體中文錯誤訊息清單。
 //! - [`Backend`]:llama.cpp 推理後端(行程全域,同時只能有一個),由 [`engine::LlamaGenerator`] 持有。
 //!
@@ -18,6 +19,7 @@
 
 pub mod catalog;
 pub mod chat;
+pub mod cli;
 pub mod engine;
 pub mod error;
 pub mod models_dir;

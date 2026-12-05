@@ -56,7 +56,12 @@ impl TempDir {
     fn names(&self) -> Vec<String> {
         let mut v: Vec<String> = std::fs::read_dir(&self.0)
             .expect("讀取暫存目錄失敗")
-            .map(|e| e.expect("目錄項目").file_name().to_string_lossy().into_owned())
+            .map(|e| {
+                e.expect("目錄項目")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
             .collect();
         v.sort();
         v
@@ -86,7 +91,9 @@ fn run_exe(args: &[OsString]) -> (i32, String, String) {
     let refs: Vec<&std::ffi::OsStr> = args.iter().map(|a| a.as_os_str()).collect();
     let out = exe(&refs);
     (
-        out.status.code().expect("llm-check 應正常結束(不是被訊號中止)"),
+        out.status
+            .code()
+            .expect("llm-check 應正常結束(不是被訊號中止)"),
         String::from_utf8(out.stdout).expect("stdout 應為 UTF-8"),
         String::from_utf8(out.stderr).expect("stderr 應為 UTF-8"),
     )
@@ -104,7 +111,10 @@ fn 沒有參數時印用法並以參數錯誤結束() {
     assert_eq!(code, EXIT_USAGE);
     assert!(out.is_empty(), "{out}");
     assert!(err.contains("用法:"), "{err}");
-    assert!(err.contains("llm-check generate --role <reason|taiwan>"), "{err}");
+    assert!(
+        err.contains("llm-check generate --role <reason|taiwan>"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -195,7 +205,14 @@ fn prompt_file不是utf8() {
 fn think值錯誤() {
     let tmp = TempDir::new("think");
     let prompt = tmp.file("p.txt", "提示".as_bytes());
-    let mut args = s(&["generate", "--role", "reason", "--think", "maybe", "--prompt-file"]);
+    let mut args = s(&[
+        "generate",
+        "--role",
+        "reason",
+        "--think",
+        "maybe",
+        "--prompt-file",
+    ]);
     args.push(prompt.into_os_string());
     let (code, _, err) = run_exe(&args);
     assert_eq!(code, EXIT_USAGE);
@@ -233,10 +250,16 @@ fn 選項重複指定() {
 fn 子命令不接受的選項() {
     let (code, _, err) = run_exe(&s(&["list", "--role", "reason"]));
     assert_eq!(code, EXIT_USAGE);
-    assert!(err.starts_with("子命令 list 不接受選項 --role。\n"), "{err}");
+    assert!(
+        err.starts_with("子命令 list 不接受選項 --role。\n"),
+        "{err}"
+    );
     let (code, _, err) = run_exe(&s(&["verify", "--bogus"]));
     assert_eq!(code, EXIT_USAGE);
-    assert!(err.starts_with("子命令 verify 不接受選項 --bogus。\n"), "{err}");
+    assert!(
+        err.starts_with("子命令 verify 不接受選項 --bogus。\n"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -334,7 +357,8 @@ fn generate找不到模型時說明缺哪個檔且不建立檔案() {
     let tmp = fake_real_dir("genmissing");
     let prompt_dir = TempDir::new("genprompt");
     let prompt = prompt_dir.file("p.txt", "請寫一句話。".as_bytes());
-    let mut args = with_dir(s(&["generate", "--role", "taiwan", "--prompt-file"]), tmp.path());
+    let mut args = with_dir(s(&["generate", "--role", "taiwan"]), tmp.path());
+    args.push("--prompt-file".into());
     args.push(prompt.into_os_string());
     let before = tmp.names();
     let (code, out, err) = run_exe(&args);
@@ -600,17 +624,27 @@ fn generate輸出去除思考段並印診斷() {
         "{p}"
     );
     assert!(p.ends_with("<|im_start|>assistant\n<think>\n"), "{p}");
-    assert!(!p.contains("system"), "沒有 --system-file 時不送 system:{p}");
+    assert!(
+        !p.contains("system"),
+        "沒有 --system-file 時不送 system:{p}"
+    );
 }
 
 #[test]
 fn generate的system_file_think_off_greedy與cpu() {
     let tmp = all_ok_dir("gensys");
     let system = tmp.file("system.txt", "你是助理。".as_bytes());
-    let mut args = gen_args(&tmp, &["--role", "reason", "--think", "off", "--greedy", "--cpu"]);
+    let mut args = gen_args(
+        &tmp,
+        &["--role", "reason", "--think", "off", "--greedy", "--cpu"],
+    );
     args.push("--system-file".into());
     args.push(system.into_os_string());
-    let r = run_lib(&args, "答案", Some("無法使用顯示卡加速(找不到可用的顯示卡),改用 CPU 執行,速度會比較慢。"));
+    let r = run_lib(
+        &args,
+        "答案",
+        Some("無法使用顯示卡加速(找不到可用的顯示卡),改用 CPU 執行,速度會比較慢。"),
+    );
     assert_eq!(r.code, EXIT_OK, "{}", r.err);
     assert_eq!(r.out, "答案\n");
     assert!(
@@ -623,8 +657,14 @@ fn generate的system_file_think_off_greedy與cpu() {
     assert_eq!(calls.made, vec![true], "--cpu 傳給推理後端");
     assert_eq!(calls.opts, vec![(None, true)]);
     let p = &calls.prompts[0];
-    assert!(p.starts_with("<|im_start|>system\n你是助理。<|im_end|>\n"), "{p}");
-    assert!(p.ends_with("<|im_start|>assistant\n<think>\n\n</think>\n\n"), "{p}");
+    assert!(
+        p.starts_with("<|im_start|>system\n你是助理。<|im_end|>\n"),
+        "{p}"
+    );
+    assert!(
+        p.ends_with("<|im_start|>assistant\n<think>\n\n</think>\n\n"),
+        "{p}"
+    );
 }
 
 #[test]
