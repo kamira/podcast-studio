@@ -238,6 +238,12 @@ jobs:
         run: python scripts/ci/llm_link_check.py
       - name: release 建置
         run: cargo build --workspace --release --locked
+      - name: release 建置的 llm-check 不含網路程式碼(CHG-20261202-01 安全影響 (c))
+        # 檢查上一步產生的發行執行檔本身(使用者 2026-12-05 選「Add it in cleanup (Recommended)」)
+        run: |
+          exe=target/release/llm-check
+          if [ "${RUNNER_OS}" = "Windows" ]; then exe="${exe}.exe"; fi
+          python scripts/ci/llm_link_check.py --exe "$exe"
       - name: 比對工具示範(demo.parse_count 須一致、demo.parse_count_drift 須回報 edge_1000 不一致)
         run: |
           code=0
