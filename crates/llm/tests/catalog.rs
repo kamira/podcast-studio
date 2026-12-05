@@ -54,10 +54,7 @@ fn 寫稿模型與事實f相同() {
     );
     assert_eq!(e.license, "apache-2.0");
     // T2 test (5):使用者 2026-12-05 下載後由主 session 查證的 repo 修訂版號
-    assert_eq!(
-        e.revision,
-        Some("0a41c68809d375475f954be12ba7c40efa56c2a9")
-    );
+    assert_eq!(e.revision, Some("0a41c68809d375475f954be12ba7c40efa56c2a9"));
     assert_eq!(e.template, ChatTemplate::Qwen35);
 }
 
@@ -79,10 +76,7 @@ fn 潤飾模型與事實f相同() {
         "mradermacher/Llama-Breeze2-8B-Instruct-text-only-GGUF"
     );
     assert_eq!(e.license, "llama3.2");
-    assert_eq!(
-        e.revision,
-        Some("8938b48a0b7a442c4843275ccfc79212d20d0e79")
-    );
+    assert_eq!(e.revision, Some("8938b48a0b7a442c4843275ccfc79212d20d0e79"));
     assert_eq!(e.template, ChatTemplate::Breeze2);
 }
 

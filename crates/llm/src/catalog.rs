@@ -40,6 +40,16 @@ pub enum ChatTemplate {
     Breeze2,
 }
 
+impl ChatTemplate {
+    /// 手寫重現所依據的 GGUF 內嵌範本(`tokenizer.chat_template` 全文)的 SHA-256;載入時比對,不同就拒絕載入。
+    pub fn embedded_sha256(self) -> &'static str {
+        match self {
+            Self::Qwen35 => "a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715",
+            Self::Breeze2 => "5816fce10444e03c2e9ee1ef8a4a1ea61ae7e69e438613f3b17b69d0426223a4",
+        }
+    }
+}
+
 /// 模型清單(角色順序固定:寫稿、潤飾)。
 pub const CATALOG: &[ModelEntry] = &[
     ModelEntry {

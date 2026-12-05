@@ -1,0 +1,6 @@
+<|im_start|>system
+你是節目主持人。<|im_end|>
+<|im_start|>user
+請寫一段開場白,介紹今天的主題。<|im_end|>
+<|im_start|>assistant
+<think>

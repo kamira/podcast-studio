@@ -138,7 +138,10 @@ impl FakeGenerator {
 
 impl TextGenerator for FakeGenerator {
     fn load(&mut self, entry: &'static ModelEntry, path: &Path) -> llm::Result<()> {
-        assert!(path.ends_with(entry.file_name), "載入路徑應為模型目錄內的清單檔名");
+        assert!(
+            path.ends_with(entry.file_name),
+            "載入路徑應為模型目錄內的清單檔名"
+        );
         if self.fail_load {
             return Err(Error::Load {
                 file_name: entry.file_name,
@@ -216,7 +219,10 @@ fn 預設選項對應_python_chat() {
 #[test]
 fn 產生文字並去除思考段() {
     let tmp = TempDir::new("gen");
-    let (mut eng, log, _) = engine(&tmp, vec!["\n<think>\n想", "一想</think>\n\n", "答案", "\n"]);
+    let (mut eng, log, _) = engine(
+        &tmp,
+        vec!["\n<think>\n想", "一想</think>\n\n", "答案", "\n"],
+    );
     let out = eng
         .generate("reason", "題目", "", Think::Unset, &opts())
         .expect("產生文字失敗");
@@ -240,8 +246,10 @@ fn 範本開啟的思考段由引擎補回開始標記後去除() {
 fn 同一角色連續產生不重新載入() {
     let tmp = TempDir::new("same");
     let (mut eng, log, _) = engine(&tmp, vec!["好"]);
-    eng.generate("taiwan", "a", "", Think::Unset, &opts()).unwrap();
-    eng.generate("taiwan", "b", "", Think::Unset, &opts()).unwrap();
+    eng.generate("taiwan", "a", "", Think::Unset, &opts())
+        .unwrap();
+    eng.generate("taiwan", "b", "", Think::Unset, &opts())
+        .unwrap();
     assert_eq!(
         log.lock().unwrap().events,
         ["load taiwan", "generate", "generate"]
@@ -253,12 +261,20 @@ fn 同一角色連續產生不重新載入() {
 fn 切換角色時先釋放前一個模型() {
     let tmp = TempDir::new("switch");
     let (mut eng, log, _) = engine(&tmp, vec!["好"]);
-    eng.generate("reason", "a", "", Think::Off, &opts()).unwrap();
-    eng.generate("taiwan", "b", "", Think::Unset, &opts()).unwrap();
+    eng.generate("reason", "a", "", Think::Off, &opts())
+        .unwrap();
+    eng.generate("taiwan", "b", "", Think::Unset, &opts())
+        .unwrap();
     let log = log.lock().unwrap();
     assert_eq!(
         log.events,
-        ["load reason", "generate", "unload", "load taiwan", "generate"]
+        [
+            "load reason",
+            "generate",
+            "unload",
+            "load taiwan",
+            "generate"
+        ]
     );
     assert_eq!(log.max_loaded, 1, "同時最多只有一個已載入模型");
     assert_eq!(eng.loaded_role(), Some("taiwan"));
@@ -269,7 +285,8 @@ fn unload_冪等且不丟錯() {
     let tmp = TempDir::new("unload");
     let (mut eng, log, _) = engine(&tmp, vec!["好"]);
     eng.unload();
-    eng.generate("reason", "a", "", Think::Unset, &opts()).unwrap();
+    eng.generate("reason", "a", "", Think::Unset, &opts())
+        .unwrap();
     eng.unload();
     eng.unload();
     assert_eq!(eng.loaded_role(), None);
@@ -283,7 +300,8 @@ fn unload_冪等且不丟錯() {
 fn drop_時釋放已載入模型() {
     let tmp = TempDir::new("drop");
     let (mut eng, log, _) = engine(&tmp, vec!["好"]);
-    eng.generate("reason", "a", "", Think::Unset, &opts()).unwrap();
+    eng.generate("reason", "a", "", Think::Unset, &opts())
+        .unwrap();
     drop(eng);
     let log = log.lock().unwrap();
     assert_eq!(log.events.last().map(String::as_str), Some("unload"));
@@ -349,7 +367,8 @@ fn 呼叫前已設定取消旗標時不載入模型() {
 fn 未知角色不載入也不釋放() {
     let tmp = TempDir::new("unknown");
     let (mut eng, log, _) = engine(&tmp, vec!["好"]);
-    eng.generate("reason", "a", "", Think::Unset, &opts()).unwrap();
+    eng.generate("reason", "a", "", Think::Unset, &opts())
+        .unwrap();
     let err = eng
         .generate("reason_heavy", "a", "", Think::Unset, &opts())
         .expect_err("應為未知角色");
@@ -362,7 +381,8 @@ fn 未知角色不載入也不釋放() {
 fn 缺檔時先釋放前一個模型再回錯誤() {
     let tmp = TempDir::new("missing");
     let (mut eng, log, _) = engine(&tmp, vec!["好"]);
-    eng.generate("reason", "a", "", Think::Unset, &opts()).unwrap();
+    eng.generate("reason", "a", "", Think::Unset, &opts())
+        .unwrap();
     std::fs::remove_file(tmp.path().join("taiwan.gguf")).unwrap();
     let err = eng
         .generate("taiwan", "a", "", Think::Unset, &opts())
