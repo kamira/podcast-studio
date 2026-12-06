@@ -2,7 +2,7 @@
 
 - 專案:podcast-studio(本機 AI 模型串接:Podcast 工作室網頁 + local-models MCP 伺服器)
 - 分支(Branch):main
-- 版本:v1.21(變更歷程見 §11)
+- 版本:v1.22(變更歷程見 §11)
 - 日期:2026-10-22
 - 狀態:草稿(v1.0 為導入反推;v1.1 新增 FR-16~23、v1.2 新增 FR-24~30、v1.3 新增 FR-31~34 並修改 FR-16/24;v1.5 修改 FR-21、FR-25、FR-31、FR-34 並新增 ADP-12,待 CHG-20261022-01/04 修訂 2 確認閘;v1.18 架構調整——跨平台、Rust 原生 GUI 應用程式、逐步替換——CHG-20261122-02 確認閘 2026-11-23 由使用者覆核(含修改),草案 PR #152 於 2026-11-23 合入 main(`2f7ce02`),v1.18 新增與改寫的條文自此生效;條文經 ACC-20261123-02 使用者確認)
 - 帳本落點:`docs/`(宣告,非推論。導入時 `docs/` 不存在,無 site generator / 生成產物佔用)
@@ -41,6 +41,7 @@
 - 〔觀察〕共用模組 `taiwan_ai.py`(模型設定、`chat()`、`speak()`、`unload_llms()`、`to_tw()`)與 `media.py`(封面、字幕、影片)
 - 〔觀察〕`taiwan_ai.py` 本身也是 CLI(`ask` / `code` / `image` / `speak` / `auto`)——**已棄用**(Q2),程式待 CHG 移除
 - 〔觀察〕BreezyVoice macOS 重建:`setup_breezyvoice.sh` + `patches/breezyvoice-mac/`
+- Mac 安裝腳本 `scripts/install_llm_check_mac.sh`(v1.22,CHG-20261206-01 代決 9,確認閘 2026-12-06 使用者確認;只限 Apple Silicon macOS):建置 Metal 版 `llm-check`,安裝到 `~/.local/share/podcast-studio/llm/`(實際執行檔 `llm-check` 與模型目錄 `models/`),`~/.local/bin/llm-check` 為以 `exec` 轉交實際執行檔的包裝檔;模型只從 Ollama 快取以 APFS clone 放入,不下載
 
 ### 不納入(明確排除)
 - 〔推論,來源:`PODCAST_STUDIO.md §1`〕任何雲端 API / 對外網路服務
@@ -318,6 +319,7 @@
 - **語言**:使用者面文字、程式註解、文件用繁體中文與台灣用語(沿用 `taiwan_ai.TW`)。
 - **技術約束(v1.18,CHG-20261122-02;草案 PR 合入 main 後生效)**:
   - **新程式以 Rust 撰寫**;介面為 Rust 原生 GUI 桌面應用程式(框架依 CHG-20261122-02 代決,以路線圖「GUI 框架定案與應用程式殼」CHG 的原型實測定案);前後端分離不是硬性規定。
+  - **輔助腳本例外(v1.22,CHG-20261206-01)**:建置期或安裝期的輔助腳本可比照 `setup_breezyvoice.sh` 以 shell 撰寫(例如 `scripts/install_llm_check_mac.sh`),不屬「新程式以 Rust 撰寫」的範圍;此例外也涵蓋安裝腳本產生、只以 `exec` 把參數原樣轉交實際執行檔的包裝檔(例如 `~/.local/bin/llm-check`),以及安裝腳本的 Python 測試(例如 `tests/test_install_llm_check_mac.py`)。執行期產品程式仍以 Rust 撰寫。
   - 三平台(macOS、Windows、Linux)都要能建置與執行;平台差異集中在少數模組,以條件編譯或抽象層處理,不在業務邏輯中散布平台判斷。
   - Rust 工具鏈以 `rust-toolchain.toml` 釘版本,`Cargo.lock` 入 git;新增 crate 須在引入它的那筆 CHG 列出用途與授權。
   - 外部引擎(Ollama、BreezyVoice、mflux、跨平台生圖後端、ffmpeg)一律以**外部程序或 loopback HTTP(只限 Ollama)**呼叫,不以 FFI 嵌入;BreezyVoice 永遠是外部程序。**例外(v1.21,CHG-20261202-01)**:語言模型推理引擎(llama.cpp,經 `llama-cpp-2`)以 FFI 在 Rust 應用程式行程內嵌入,模型檔隨安裝包附帶於 `models/`;Rust 應用程式不連 Ollama(含 loopback),本條「loopback HTTP(只限 Ollama)」只剩 Python 網頁版、Python MCP 與治理工具過渡期使用。
@@ -398,3 +400,4 @@
 | v1.19 | 2026-11-23 | CI 新增 Rust 三平台檢查:§5「開發流程」列改為五項 check(加 `rust`),來源欄加 CHG-20261123-01;§8 CI/CD 第二點改為五項 check,並補 `rust` 的內容(三平台 Rust 格式、lint、測試、release 建置、比對工具示範與 cargo-deny 稽核,矩陣 job `rust-platform` 的彙總);其餘各節不改(§6.1「跨平台」已寫 CI 矩陣三平台)。v1.18 原文——§5 列:「\| 開發流程(v1.4) \| merge 前 CI 全綠:`document`、`chg`、`program`、`review` 四項 check 全部通過才能 merge 進 main;由 main ruleset 強制 \| CHG-20261022-03 / DIR-2 \|」;§8 第二點:「merge 前 `document`、`chg`、`program`、`review` 四項 check 必須全部通過。`review` 檢查看擁有者對目前 head 的六席意見留言,以及排在其後、CHG 相同的統整判定留言(`review-decision` 標記)為 `merge`(DIR-6,CHG-20261028-02);各席判決為意見,不具否決效力。」 | CHG-20261123-01 代決 14 |
 | v1.20 | 2026-11-24 | §5「相容性」列的 uv 路徑改以 `~` 表示家目錄(原文寫的是含作業系統帳號名稱的絕對路徑),並註明帳本路徑寫法見 KN-3;需求內容不變 | 使用者 2026-11-24 指示「改成~」;CHG-20261124-02 |
 | v1.21 | 2026-12-03 | Rust 應用程式的語言模型推理引擎改為行程內內建、模型隨安裝包附帶(Rust 應用程式不依賴 Ollama):§2「遷移範圍」表後加註;§6「限制與假設(v1.18)」補一點(Rust 應用程式不需要 Ollama,Python 網頁版、MCP 與治理工具仍需要);§6.1「效能(界線)」引擎改列「內建語言模型引擎 llama.cpp、BreezyVoice、mflux / 生圖後端」、「安全(應用程式)」對外連線改為不建立任何網路連線、「離線(建置期)」補模型檔取得與 SHA-256 核對;§8「技術約束」第 4 點加語言模型推理引擎 FFI 內嵌的例外;其餘各節不改。v1.20 原文——§6.1「效能(界線)」列:「\| 效能(界線) \| 推理、語音合成、生圖的耗時由外部引擎(Ollama、BreezyVoice、mflux / 生圖後端)決定,改寫 Rust **不承諾**縮短 \| 〔推論〕外部引擎不在改寫範圍 \|」;§6.1「安全(應用程式)」列要求欄前段:「Rust 應用程式**不開任何監聽埠**(取代「網頁只監聽 `127.0.0.1`」);對外連線只允許 Ollama 的 loopback 位址(預設 `127.0.0.1:11434`);MCP 只走 stdio;」,來源等級欄:「代決(CHG-20261122-02 安全影響)」;§6.1「離線(建置期)」列:「\| 離線(建置期) \| Rust 相依套件於建置期下載(`Cargo.lock` 入 git、版本釘死),執行期不下載任何東西;字型等資源隨程式附帶 \| 比照 `setup_breezyvoice.sh` 的建置期例外;代決 \|」;§8「技術約束」第 4 點:「外部引擎(Ollama、BreezyVoice、mflux、跨平台生圖後端、ffmpeg)一律以**外部程序或 loopback HTTP(只限 Ollama)**呼叫,不以 FFI 嵌入;BreezyVoice 永遠是外部程序。」 | 使用者 2026-12-02 原話「能不能採取不要ollama 直接將相關模型鑲嵌進去?」;確認閘 2026-12-02 原話「全部照推薦」;CHG-20261202-01 代決 2、3、8、12 |
+| v1.22 | 2026-12-06 | Mac 可安裝 `llm-check`:§2「納入」新增一行(Mac 安裝腳本 `scripts/install_llm_check_mac.sh`、安裝位置 `~/.local/share/podcast-studio/llm/`、`~/.local/bin/llm-check` 包裝檔、模型自 Ollama 快取 APFS clone);§8「技術約束」第一點後新增「輔助腳本例外」(建置期或安裝期的輔助腳本可比照 `setup_breezyvoice.sh` 以 shell 撰寫,涵蓋安裝腳本產生、只以 `exec` 轉交的包裝檔與安裝腳本的 Python 測試;執行期產品程式仍以 Rust 撰寫);其餘各節不改(§6.1「離線(建置期)」已涵蓋安裝期取得模型檔,§6 Q7、Q8 不因本筆而有答案)。兩處皆為新增,未改寫任何既有段落,故無 v1.21 原文需附 | 使用者 2026-12-06 確認閘原話「全部照推薦」(Q7 (甲));CHG-20261206-01 代決 9(含 T1 補記) |
