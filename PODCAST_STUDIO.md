@@ -112,7 +112,7 @@ Mac(Apple Silicon)上不經 Ollama、直接以內建引擎推理的命令列工�
 #### 前置條件
 
 - Apple Silicon Mac。
-- rustup,且已安裝 `rust-toolchain.toml` 指定的釘版工具鏈(目前為 `1.100.0`)。腳本不代為安裝;沒有時請自行執行 `rustup toolchain install 1.100.0`。尚未安裝 rustup 時,請自行依 Rust 官方網站 <https://rustup.rs> 的說明安裝,或以 Homebrew 執行 `brew install rustup`;取得 rustup 與工具鏈都需要連網,由你自己執行,腳本不代為安裝。`cargo`、`rustup` 不在 PATH 但在 `~/.cargo/bin` 時,腳本會自行找到。
+- rustup,且已安裝 `rust-toolchain.toml` 指定的釘版工具鏈(目前為 `1.100.0`)。腳本不代為安裝;沒有時請自行執行 `rustup toolchain install 1.100.0`。尚未安裝 rustup 時,請自行依 Rust 官方網站 <https://rustup.rs> 的說明安裝,或以 Homebrew 執行 `brew install rustup`;取得 rustup 與工具鏈都需要連網,由你自己執行,腳本不代為安裝。以 Homebrew 安裝時,`cargo`、`rustup` 只在 `$(brew --prefix rustup)/bin`,不在 PATH 也不在 `~/.cargo/bin`,須自行把該目錄加入 PATH(例如 `export PATH="$(brew --prefix rustup)/bin:$PATH"`),否則腳本會回報找不到 cargo。`cargo`、`rustup` 不在 PATH 但在 `~/.cargo/bin` 時,腳本會自行找到。
 - Xcode Command Line Tools(`xcode-select -p` 要能成功)。
 - CMake(`cmake` 要在 PATH 上)。
 - 建置所需的 crate 已在本機快取(建置一律 `--locked --offline`,缺少的 crate 不會代為下載)。
