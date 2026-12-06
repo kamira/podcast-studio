@@ -101,6 +101,102 @@ uv tool install --python 3.13 mflux --with 'pillow<13'
 #  - 把 patches/breezyvoice-mac/tn/ 放進 venv,取代 WeTextProcessing
 ```
 
+Mac(Apple Silicon)上不經 Ollama、直接以內建引擎推理的命令列工具 `llm-check`,安裝與使用方式見 §7.1。
+
+### 7.1 Mac:安裝內建引擎命令列工具 llm-check
+
+`scripts/install_llm_check_mac.sh`(CHG-20261206-01)在本機離線建置 Metal 版 `llm-check`、安裝到固定位置,並把 Ollama 快取中已下載的兩個模型以 APFS clone 放進安裝目錄(不下載、不占額外空間、Ollama 的原檔不改動)。腳本不連網、不用 `sudo`、不改 shell 設定檔,除了自己建立的暫存檔以外不刪除任何檔案。
+
+**限制**:只支援 Apple Silicon(arm64)的 macOS;網頁與 MCP 伺服器仍使用 Ollama,不受本工具影響。
+
+#### 前置條件
+
+- Apple Silicon Mac。
+- rustup,且已安裝 `rust-toolchain.toml` 指定的釘版工具鏈(目前為 `1.100.0`)。腳本不代為安裝;沒有時請自行執行 `rustup toolchain install 1.100.0`。尚未安裝 rustup 時,請自行依 Rust 官方網站 <https://rustup.rs> 的說明安裝,或以 Homebrew 執行 `brew install rustup`;取得 rustup 與工具鏈都需要連網,由你自己執行,腳本不代為安裝。以 Homebrew 安裝時,`cargo`、`rustup` 只在 `$(brew --prefix rustup)/bin`,不在 PATH 也不在 `~/.cargo/bin`,須自行把該目錄加入 PATH(例如 `export PATH="$(brew --prefix rustup)/bin:$PATH"`),否則腳本會回報找不到 cargo。`cargo`、`rustup` 不在 PATH 但在 `~/.cargo/bin` 時,腳本會自行找到。
+- Xcode Command Line Tools(`xcode-select -p` 要能成功)。
+- CMake(`cmake` 要在 PATH 上)。
+- 建置所需的 crate 已在本機快取(建置一律 `--locked --offline`,缺少的 crate 不會代為下載)。
+- 模型(擇一):Ollama 已下載 §7 列出的兩個模型(`ollama pull …`);或自行把清單中的兩個檔放進安裝目錄的 `models/`(檔名、位元組數、SHA-256 與來源見 `llm-check list`,或安裝腳本印出的取得說明)。Ollama 的模型根目錄不是 `~/.ollama/models` 時,以 Ollama 本身的環境變數 `OLLAMA_MODELS` 指定。clone 需要安裝目錄與 Ollama 快取在同一個 APFS 磁碟區;不在同一個磁碟區時腳本只印說明,不做完整複製。
+
+#### 安裝
+
+在 repo 根目錄執行:
+
+```bash
+./scripts/install_llm_check_mac.sh --dry-run   # 試跑:只檢查並列出會做的事,不建置、不寫入任何檔案
+./scripts/install_llm_check_mac.sh             # 實際安裝
+echo $?                                        # 退出碼,意義見下表
+```
+
+安裝後的配置:
+
+| 路徑 | 內容 |
+|------|------|
+| `~/.local/share/podcast-studio/llm/llm-check` | 實際執行檔 |
+| `~/.local/share/podcast-studio/llm/models/` | 模型目錄(兩個模型檔) |
+| `~/.local/share/podcast-studio/llm/.installed-by-podcast-studio` | 安裝標記檔(表示這個目錄的 `llm-check` 由本腳本放入) |
+| `~/.local/bin/llm-check` | 包裝腳本,第二行為標記 `# podcast-studio llm-check 包裝(CHG-20261206-01)`,以 `exec` 呼叫實際執行檔、參數原樣轉交 |
+
+| 退出碼 | 意義 |
+|--------|------|
+| 0 | 執行檔與包裝腳本就位,`llm-check verify` 全部相符(`--dry-run` 檢查完成也是 0) |
+| 1 | 前置條件缺少、建置失敗或安裝失敗(例如安裝路徑被非目錄占用、安裝目錄的 `llm-check` 不是本腳本先前放入的一般檔) |
+| 2 | 參數錯誤,或不是 Apple Silicon 的 macOS |
+| 3 | 執行檔已就位,但模型未齊、`verify` 有不符,或 `~/.local/bin/llm-check` 已被其他檔占用;依畫面上的說明處理後重跑即可 |
+
+腳本可重複執行:已就位且大小相符的模型會略過,執行檔只在安裝目錄有標記檔時才替換。以下時機請重跑:
+
+- 補齊模型之後(`ollama pull` 或自行放入檔案後);
+- 依 `verify` 的訊息把不符的模型檔移出 `models/` 並重新取得之後;
+- repo 更新了 `crates/llm`,要換成新建置的執行檔時。
+
+模型目錄中已有同名但大小不符的檔、或 `verify` 判定 SHA-256 不符的檔,腳本都不覆蓋、不移動、不刪除,只印出檔名請你自行移開。
+
+**PATH 提醒**:`~/.local/bin` 不在 PATH 時,腳本只印提醒,不改 shell 設定檔。可以用完整路徑執行 `~/.local/share/podcast-studio/llm/llm-check`(或 `~/.local/bin/llm-check`),或自行把 `~/.local/bin` 加入 PATH(例如在 `~/.zshrc` 加一行 `export PATH="$HOME/.local/bin:$PATH"`)。
+
+#### 使用
+
+```bash
+llm-check list                         # 列出清單與每個模型檔的狀態(存在、大小相符;不算 SHA-256)
+llm-check verify                       # 逐檔核對 SHA-256,結尾印「結論:2 個模型中 2 個相符。」
+llm-check verify; echo $?              # 0 = 全部相符;1 = 有不符
+
+d=$(mktemp -d)
+printf '請用繁體中文寫一段約一百字的 Podcast 開場白,主題是台灣的夜市文化。\n' > "$d/reason.txt"
+printf '請把下面這段話改寫成台灣用語的繁體中文:這個軟件的視頻質量很好,我們下載下來看看。\n' > "$d/taiwan.txt"
+printf '你是 Podcast 節目的文案助理,回答一律使用繁體中文與台灣用語。\n' > "$d/system.txt"
+llm-check generate --role reason --think off --prompt-file "$d/reason.txt"   # 寫稿模型,關閉思考段
+llm-check generate --role taiwan --prompt-file "$d/taiwan.txt"               # 潤飾模型(台灣用語)
+llm-check generate --role reason --think off --prompt-file "$d/reason.txt" --system-file "$d/system.txt"   # 另給 system 提示檔
+llm-check generate --role taiwan --prompt-file "$d/taiwan.txt" > "$d/out.txt"   # 結果存檔,診斷訊息仍顯示在終端機
+llm-check list --models-dir ~/my-models   # 改用其他模型目錄(每個子命令都接受 --models-dir)
+```
+
+- `--role` 只接受 `reason`(寫稿)與 `taiwan`(潤飾);`--think` 只接受 `on` 或 `off`,不指定時依模型範本預設。
+- 輸出去向:`generate` 的結果在 stdout;模型目錄、角色、後端、GPU 卸載層數與量測等診斷訊息在 stderr。
+- 未指定 `--models-dir` 時使用實際執行檔旁的 `models/`(即 `~/.local/share/podcast-studio/llm/models/`)。包裝腳本以 `exec` 啟動實際執行檔,所以經 `~/.local/bin/llm-check` 執行也是同一個目錄。
+- `generate` 載入模型前只核對檔案大小;SHA-256 的核對由 `verify` 負責,替換過模型檔後請先跑一次 `verify`。
+
+#### 移除
+
+腳本不提供移除功能。執行移除命令之前,請先看完下列注意事項:
+
+- `models/` 中由腳本放入的模型是 APFS clone,刪除不影響 Ollama 的原檔。**但你自行放入 `models/` 的檔(例如自行下載的模型)也會隨安裝目錄一併刪除**,需要保留時請先移出。
+- 安裝目錄若在第一次執行腳本之前就已存在、且裡面有其他檔(但沒有 `llm-check`),腳本仍會在其中寫入標記檔;第二行移除命令會連同那些檔一起刪除。執行前請先以 `ls -la ~/.local/share/podcast-studio/llm ~/.local/share/podcast-studio/llm/models` 確認目錄內容。
+
+先確認目錄內容,需要保留的檔先移出:
+
+```bash
+ls -la ~/.local/share/podcast-studio/llm ~/.local/share/podcast-studio/llm/models
+```
+
+確認後手動執行下列兩行,每一行都先確認標記才刪除,沒有標記時不刪:
+
+```bash
+f=~/.local/bin/llm-check; [ "$(sed -n 2p "$f")" = "# podcast-studio llm-check 包裝(CHG-20261206-01)" ] && rm "$f"   # 包裝腳本:第二行是標記才刪
+d=~/.local/share/podcast-studio/llm; [ -f "$d/.installed-by-podcast-studio" ] && rm -r "$d"   # 安裝目錄:有標記檔才刪
+```
+
 ## 8. 已確認決策
 
 | # | 項目 | 決定 |

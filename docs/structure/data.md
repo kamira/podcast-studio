@@ -20,6 +20,7 @@
 > 2026-11-28 依 CHG-20261128-01 結構文件更新(T7):「專案資料」節補回收與清理兩版相同的規則(回收名稱與不覆蓋、30 天清除的選取規則、`tmp/` 清空、連結不跟隨與拒絕處理、`rmtree` 中途失敗不還原、Windows 上的鎖外重試與 D-8、D-9、D-11)。
 > 2026-12-01 依 CHG-20261128-01 結構文件更新(DIR-5 一次修正):回收段補 macOS / Linux 改名回 `PermissionDenied` 時同樣鎖外重試並回「專案正在使用中」。
 > 2026-12-05 依 CHG-20261202-01 結構文件更新(T4):新增「模型目錄 `models/`」節(Rust 內建語言模型引擎的 GGUF 模型檔;清單在 `crates/llm/src/catalog.rs`;不入 git)。
+> 2026-12-06 依 CHG-20261206-01 結構文件更新(T2):「模型目錄 `models/`」節補 Mac 安裝位置 `~/.local/share/podcast-studio/llm/models/`(repo 外;APFS clone 自 Ollama blob)、安裝標記檔與包裝腳本標記。
 
 〔觀察〕持久化資料有五類:設定資料庫 `config/studio.db`(使用者資料,不入 git)、工作流程 JSON(`workflows/`)、專案資料 `projects/`(使用者資料,不入 git;CHG-20261022-04)、`outputs/` 下的產出檔與上傳檔、程式內常數。流程執行中的文字(文案、標題、prompt)只存在伺服器記憶體中的執行事件(最近 20 次 run)與瀏覽器畫布上,另存工作流程時隨節點參數或釘住的編輯值寫入 JSON。
 
@@ -148,6 +149,7 @@ Rust 內建語言模型引擎(`crates/llm`)與命令列驗收工具 `llm-check` 
 - 〔觀察〕位置:命令列 `--models-dir <目錄>` → 執行檔所在目錄下的 `models/`;不讀環境變數、不搜尋家目錄或 Ollama 快取。開發時以 `--models-dir` 指向 repo 根目錄的 `models/` 或其他目錄(`.gitignore` 有 `models/`,模型檔不入 git)。之後由安裝包隨附(打包筆);目前由使用者自行下載放入。
 - 〔觀察〕完整性:每次載入前檢查存在、一般檔(不跟隨連結)、位元組數;完整 SHA-256 只在 `llm-check verify` 計算(串流,1 MiB 區塊);載入時另比對 GGUF 內嵌對話範本的 SHA-256,不同即拒絕載入(T3)。
 - 〔觀察〕程式只讀這個目錄,不建立、不改動、不刪除其中任何檔案;清單外的檔案不讀。
+- 〔觀察〕Mac 安裝位置(CHG-20261206-01,repo 外、不入 git):`scripts/install_llm_check_mac.sh` 把執行檔放在 `~/.local/share/podcast-studio/llm/llm-check`,模型目錄為同目錄的 `models/`;模型檔由 Ollama 快取的 `blobs/sha256-<hex>` 以 APFS clone(`cp -c`)複製成清單檔名(獨立檔案、inode 不同、不占額外空間,Ollama 原檔只讀不改),manifest 的 model 層 digest 與 size 都等於清單才用;已有的檔不覆蓋、不刪除。同目錄的 `.installed-by-podcast-studio` 是安裝標記檔(內容一行 `podcast-studio llm-check 安裝目錄(CHG-20261206-01)`),代表該目錄的 `llm-check` 是安裝腳本放的,重跑只在有標記檔且目標是一般檔時替換;`~/.local/bin/llm-check` 是 sh 包裝腳本,第二行固定為 `# podcast-studio llm-check 包裝(CHG-20261206-01)`,安裝腳本只覆寫帶此標記的檔,使用說明的移除命令也先比對這兩個標記才刪。
 
 ### 導入時已存在的產出檔(不入 git,僅記錄)〔觀察〕
 `outputs/test_tts.wav`、`outputs/anime_pinup.png`、`outputs/test_flux.png`——檔名不符上表樣式,〔推論〕為手動測試留下。

@@ -36,6 +36,7 @@
 > 2026-12-01 依 CHG-20261128-01 結構文件更新(DIR-5 一次修正):設計決策「`post_key` 自寫 SHA-256」補不得用於安全用途;「Windows 上回收先在鎖內改名、失敗才鎖外重試」補 macOS / Linux 改名回 `PermissionDenied` 時同樣鎖外重試並回「專案正在使用中」。
 > 2026-12-03 依 CHG-20261202-01 結構文件更新(T2):關鍵元件表新增 `llm`(`crates/llm`:模型清單、模型目錄、完整性檢查、推理後端);設計決策表新增「語言模型行程內內建、模型隨安裝包附帶」「完整 SHA-256 只在 verify 時計算」兩列(「同時最多一個已載入模型」由 T3 補)。
 > 2026-12-05 依 CHG-20261202-01 結構文件更新(T3):關鍵元件表 `llm` 列補推理(`engine::Engine` / `TextGenerator` / `LlamaGenerator`、`chat`、`post`);設計決策表新增「同時最多一個已載入模型」「對話範本以手寫重現 GGUF 內嵌範本、載入時比對範本雜湊」「逾時與取消以每個 token 的檢查點實作」三列。
+> 2026-12-06 依 CHG-20261206-01 結構文件更新(T2):設計決策表新增「Mac 以包裝腳本 exec 實際執行檔」「模型由 Ollama 快取 APFS clone、不自動下載」「安裝目錄以標記檔限定可替換的執行檔」三列;「### 外部引擎契約」補 Ollama 快取格式。
 
 ## 關鍵元件
 
@@ -253,6 +254,7 @@ classDiagram
 
 ### 外部引擎契約(〔觀察〕)
 - Ollama:`POST /api/chat`、`POST /api/generate`(卸載)、`GET /api/tags`、`GET /api/ps`
+- Ollama 快取格式(CHG-20261206-01;只由 Mac 安裝腳本 `scripts/install_llm_check_mac.sh` 只讀使用):根目錄預設 `~/.ollama/models`,`OLLAMA_MODELS` 可改;`manifests/<主機>/<命名空間>/<模型>/<標籤>` 為 JSON,`layers[]` 各有 `mediaType`、`digest`(`sha256:<hex>`)、`size`,模型層的 `mediaType` 為 `application/vnd.ollama.image.model`,另可能有 `application/vnd.ollama.image.projector` 等層;層內容在 `blobs/sha256-<hex>`。Ollama 名稱「主機/命名空間/模型:標籤」對應 manifest 路徑時把 `:` 換成 `/`;腳本以 `plutil -extract layers.<n>.<欄位> raw` 讀取
 - mflux:`--model <roles.image.model> --base-model schnell --steps <roles.image.steps> --width --height --prompt --output`;環境變數為目前環境加 `HF_HUB_OFFLINE=1`(CHG-20261026-01 T2)
 - ffmpeg(imageio-ffmpeg 內附):`-y -loop 1 -i <圖> -i <音>`(+ `-i <srt> -map 0:v -map 1:a -map 2:s -c:s mov_text -metadata:s:s:0 language=chi`)`-vf scale…,pad… -c:v libx264 -tune stillimage -r 10 -pix_fmt yuv420p -c:a aac -b:a 192k -shortest`(WAV 時再加 `-t <秒數>`)`<輸出>`(CHG-20261026-01 T5)
 - BreezyVoice:`single_inference.py --content_to_synthesize --speaker_prompt_audio_path <roles.voice.wav 絕對路徑> --speaker_prompt_text_transcription <roles.voice.text> --output_path`,cwd = `tools/BreezyVoice`;環境變數只有 `PYTHONUTF8`、`PATH`、`HF_HUB_OFFLINE=1`、`TRANSFORMERS_OFFLINE=1`(ADP-12)
@@ -388,6 +390,9 @@ classDiagram
 | 完整 SHA-256 只在 verify 時計算 | (a) 每次載入前只檢查存在、一般檔、位元組數,完整 SHA-256 只在驗收工具 `verify` 與使用者第一次放入模型後執行;(b) 每次載入都算雜湊 | 採 (a):兩檔約 10.5 GB,每次載入都算雜湊要數十秒;DIR-7 下本機寫入者不在威脅模型,雜湊的目的是下載與打包的完整性。SHA-256 借用 `project::sha256`(串流、無第三方相依),不引入 `sha2`(CHG-20261202-01 代決 8) | 〔觀察〕CHG-20261202-01 T2 |
 | 同時最多一個已載入模型 | (a) `Engine` 只持有一個模型,換角色先釋放前一個、`unload()` 冪等、drop 釋放全部 vs (b) 兩個模型同時常駐 | 採 (a):RTX 3090 24 GB 放得下兩個 Q4 加 16384 context〔推論〕,其他顯示卡放不下;不實作 Python 的「閒置 10 分鐘自動卸載」,由呼叫端在生圖前呼叫 `unload()`(CHG-20261202-01 代決 10;替身測試 `engine_fake.rs` 鎖住順序) | 〔觀察〕CHG-20261202-01 T3 |
 | 對話範本以手寫重現 GGUF 內嵌範本、載入時比對範本雜湊 | (a) `chat::render` 以 Rust 重現兩個模型內嵌 Jinja 範本在「system + user + 產生提示 + `enable_thinking`」子集下的輸出,載入時比對內嵌範本的 SHA-256,不同就拒絕載入 vs (b) llama.cpp 舊式範本 `llama_chat_apply_template`(以字串比對認出內建樣式) vs (c) 引入 Jinja 引擎 crate | `llama-cpp-2` 0.1.161 的安全 API 只有 (b),不執行 Jinja、不接受思考開關,Breeze2 會少掉 system 段與日期行;(c) 屬新增相依。預期字串由 Python `jinja2` 渲染真實內嵌範本取得(`tests/fixtures/template/`,與實作無關的對照);Breeze2 的 `Today Date` 以 UTC 日期計(標準函式庫取不到本機時區)(CHG-20261202-01 代決 9 的 T3 補記) | 〔觀察〕CHG-20261202-01 T3 |
+| Mac 以包裝腳本 exec 實際執行檔 | (a) `~/.local/bin/llm-check` 為 sh 包裝腳本,以 `exec` 呼叫 `~/.local/share/podcast-studio/llm/llm-check`、參數原樣轉交 vs (b) 符號連結 vs (c) 執行檔與 `models/` 都放 `~/.local/bin` vs (d) 改 `crates/llm` 加環境變數指定模型目錄 | 採 (a):Rust `std::env::current_exe()` 經符號連結執行時回傳連結本身的路徑(起草者以 rustc 1.100.0 實測),(b) 會讓 `llm-check` 去找 `~/.local/bin/models/`;`exec` 後 `current_exe` 是實際路徑(T2 以暫存 HOME 經包裝執行 `list`,模型目錄為安裝目錄的 `models`)。(c) 把約 10.5 GB 資料放進 `bin`;(d) 改動 CHG-20261202-01 的「不讀環境變數」契約。包裝腳本第二行為固定標記,安裝腳本只覆寫帶標記的檔(CHG-20261206-01 代決 2) | 〔觀察〕CHG-20261206-01 T2 |
+| 模型由 Ollama 快取 APFS clone、不自動下載 | (a) manifest 的 model 層 digest 與 size 都等於 `llm-check list` 的清單、blob 是一般檔且大小相同時以 `cp -c` 放入;不符、沒有快取或 clone 失敗時只印取得說明 vs (b) clone 失敗時完整複製 vs (c) 不碰 Ollama 快取 | 採 (a)(確認閘 Q3):不下載、不多占約 10.5 GB、Ollama 檔案只讀不寫;清單只取自 `llm-check list` 的輸出、腳本不另存常數;放入後一律 `llm-check verify` 以串流 SHA-256 再核對,不符時逐檔指出、腳本不移動也不刪除(`ModelsDir::check` 載入前只核對大小)(CHG-20261206-01 代決 3、4) | 〔觀察〕CHG-20261206-01 T2 |
+| 安裝目錄以標記檔限定可替換的執行檔 | (a) 安裝目錄的 `llm-check` 只在目標不存在,或有標記檔 `.installed-by-podcast-studio` 且目標是一般檔(不跟隨連結)時,以暫存名 + `mv -f`(新 inode)替換;其他情況不碰、exit 1 vs (b) 一律 `mv -f` 替換 | 採 (a):irreversible-delete 答「否」的前提是腳本只替換自己先前放的檔;新 inode 避免原地改寫已簽章的 Mach-O 執行檔〔推論〕。腳本唯一的刪除是安裝目錄內本次自己建立、未完成的暫存檔(CHG-20261206-01 代決 5) | 〔觀察〕CHG-20261206-01 T2 |
 | 逾時與取消以每個 token 的檢查點實作 | (a) 生成迴圈每個 token 呼叫引擎給的檢查點(先取消旗標、再截止時間;時鐘可注入) vs (b) 另開執行緒計時、逾時強制中止 | 採 (a):不需要跨執行緒中止 llama.cpp;替身測試以注入時鐘做「逾時發生在第 n 個 token 之後」的因果斷言,不以牆鐘門檻判斷(CHG-20261202-01 代決 9、Global Constraints) | 〔觀察〕CHG-20261202-01 T3 |
 
 ## 採用模式
