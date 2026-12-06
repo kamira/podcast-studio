@@ -470,7 +470,7 @@ class PlatformTest(unittest.TestCase):
         p.write_text(f'#!/bin/sh\ncase "$1" in -s) echo {sysname} ;; -m) echo {machine} ;; *) echo {sysname} ;; esac\n')
         p.chmod(0o755)
 
-    def run(self, *args: str):
+    def invoke(self, *args: str):
         env = {"HOME": str(self.home), "PATH": f"{self.fakebin}:/usr/bin:/bin", "LANG": "C",
                "OLLAMA_MODELS": str(self.tmp / "ollama"), "CARGO_TARGET_DIR": str(self.tmp / "target")}
         r = subprocess.run([BASH, str(SCRIPT), *args], env=env, capture_output=True, timeout=60)
@@ -481,7 +481,7 @@ class PlatformTest(unittest.TestCase):
             with self.subTest(system=sysname, machine=machine):
                 self.fake_uname(sysname, machine)
                 for args in ((), ("--dry-run",)):
-                    code, out, err = self.run(*args)
+                    code, out, err = self.invoke(*args)
                     self.assertEqual(code, 2)
                     self.assertEqual(err, msg("platform", 系統=sysname, 架構=machine) + "\n")
                     self.assertEqual(out, "")
@@ -490,14 +490,14 @@ class PlatformTest(unittest.TestCase):
 
     def test_未知參數exit_2並印用法(self):
         self.fake_uname("Darwin", "arm64")
-        code, out, err = self.run("--bogus")
+        code, out, err = self.invoke("--bogus")
         self.assertEqual(code, 2)
         self.assertTrue(err.startswith(msg("unknown_arg", 參數="--bogus") + "\n用法:\n"), err)
         self.assertEqual(snapshot(self.home), set())
 
     def test_help印用法exit_0(self):
         self.fake_uname("Linux", "x86_64")
-        code, out, err = self.run("--help")
+        code, out, err = self.invoke("--help")
         self.assertEqual(code, 0)
         self.assertTrue(out.startswith("用法:\n"), out)
         self.assertIn("--dry-run", out)
