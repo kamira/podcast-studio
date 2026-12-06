@@ -112,7 +112,7 @@ Mac(Apple Silicon)上不經 Ollama、直接以內建引擎推理的命令列工�
 #### 前置條件
 
 - Apple Silicon Mac。
-- rustup,且已安裝 `rust-toolchain.toml` 指定的釘版工具鏈(目前為 `1.100.0`)。腳本不代為安裝;沒有時請自行執行 `rustup toolchain install 1.100.0`。`cargo`、`rustup` 不在 PATH 但在 `~/.cargo/bin` 時,腳本會自行找到。
+- rustup,且已安裝 `rust-toolchain.toml` 指定的釘版工具鏈(目前為 `1.100.0`)。腳本不代為安裝;沒有時請自行執行 `rustup toolchain install 1.100.0`。尚未安裝 rustup 時,請自行依 Rust 官方網站 <https://rustup.rs> 的說明安裝,或以 Homebrew 執行 `brew install rustup`;取得 rustup 與工具鏈都需要連網,由你自己執行,腳本不代為安裝。`cargo`、`rustup` 不在 PATH 但在 `~/.cargo/bin` 時,腳本會自行找到。
 - Xcode Command Line Tools(`xcode-select -p` 要能成功)。
 - CMake(`cmake` 要在 PATH 上)。
 - 建置所需的 crate 已在本機快取(建置一律 `--locked --offline`,缺少的 crate 不會代為下載)。
@@ -179,17 +179,23 @@ llm-check list --models-dir ~/my-models   # 改用其他模型目錄(每個子�
 
 #### 移除
 
-腳本不提供移除功能。需要移除時手動執行下列兩行,每一行都先確認標記才刪除,沒有標記時不刪:
+腳本不提供移除功能。執行移除命令之前,請先看完下列注意事項:
+
+- `models/` 中由腳本放入的模型是 APFS clone,刪除不影響 Ollama 的原檔。**但你自行放入 `models/` 的檔(例如自行下載的模型)也會隨安裝目錄一併刪除**,需要保留時請先移出。
+- 安裝目錄若在第一次執行腳本之前就已存在、且裡面有其他檔(但沒有 `llm-check`),腳本仍會在其中寫入標記檔;第二行移除命令會連同那些檔一起刪除。執行前請先以 `ls -la ~/.local/share/podcast-studio/llm ~/.local/share/podcast-studio/llm/models` 確認目錄內容。
+
+先確認目錄內容,需要保留的檔先移出:
+
+```bash
+ls -la ~/.local/share/podcast-studio/llm ~/.local/share/podcast-studio/llm/models
+```
+
+確認後手動執行下列兩行,每一行都先確認標記才刪除,沒有標記時不刪:
 
 ```bash
 f=~/.local/bin/llm-check; [ "$(sed -n 2p "$f")" = "# podcast-studio llm-check 包裝(CHG-20261206-01)" ] && rm "$f"   # 包裝腳本:第二行是標記才刪
 d=~/.local/share/podcast-studio/llm; [ -f "$d/.installed-by-podcast-studio" ] && rm -r "$d"   # 安裝目錄:有標記檔才刪
 ```
-
-注意:
-
-- `models/` 中由腳本放入的模型是 APFS clone,刪除不影響 Ollama 的原檔。**但你自行放入 `models/` 的檔(例如自行下載的模型)也會隨安裝目錄一併刪除**,需要保留時請先移出。
-- 安裝目錄若在第一次執行腳本之前就已存在、且裡面有其他檔(但沒有 `llm-check`),腳本仍會在其中寫入標記檔;第二行移除命令會連同那些檔一起刪除。執行前請先以 `ls -la ~/.local/share/podcast-studio/llm ~/.local/share/podcast-studio/llm/models` 確認目錄內容。
 
 ## 8. 已確認決策
 
