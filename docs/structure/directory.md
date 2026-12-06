@@ -36,6 +36,7 @@
 > 2026-12-05 依 CHG-20261202-01 結構文件更新(T3):`crates/llm/` 新增 `src/engine.rs`、`src/chat.rs`、`src/post.rs`、`tests/{chat,post,engine_fake,template,real_model}.rs` 與 `tests/fixtures/template/`(12 個預期提示字串);模型清單填入兩個來源 repo 的修訂版號與對話範本種類;`project` 相依另用 `pystr`。
 > 2026-12-05 依 CHG-20261202-01 結構文件更新(T4):`crates/llm/` 新增 `src/cli.rs`(`llm-check` 的參數解析與輸出,供測試注入清單與替身)、`src/bin/llm-check.rs`(命令列驗收工具執行檔)、`tests/cli.rs`(執行檔端到端與注入清單);`scripts/ci/llm_link_check.py` 的檢查對象加入 llm 的 bin 執行檔 `llm-check`,`tests/ci/test_llm_link_check.py` 補一個測試;`features/llm_rust.feature` 補 T4 場景。
 > 2026-12-05 依 CHG-20261202-01 DIR-5 一次修正:`.github/workflows/ci.yml` 的 `rust-platform` 在「release 建置」後再加一步,以 `scripts/ci/llm_link_check.py --exe` 檢查發行執行檔 `target/release/llm-check`(使用者 2026-12-05 決定);`tests/test_ci_rust_job.py` 補一個結構測試。
+> 2026-12-06 依 CHG-20261206-01 結構文件更新(T2):`scripts/` 新增 `install_llm_check_mac.sh`(Apple Silicon Mac 安裝 `llm-check`);`tests/` 新增 `test_install_llm_check_mac.py`;`features/` 新增 `llm_install_mac.feature`;職責表新增 `scripts/install_llm_check_mac.sh` 列。
 
 ## 樹狀
 
@@ -119,6 +120,7 @@ podcast-studio/
 │   ├── heavy_lock_rust.feature # CHG-20261127-01:重型工作鎖的 Rust 移植(T1 兩個場景,T2 補跨語言場景;Python 版仍是 heavy_lock.feature)
 │   ├── project_rust.feature   # CHG-20261128-01:專案資料模型的 Rust 移植(T1 起逐 task 補場景;Python 版的既有 feature 不改)
 │   ├── llm_rust.feature       # CHG-20261202-01:內建語言模型引擎(T2 兩個場景,T3 兩個、T4 四個場景)
+│   ├── llm_install_mac.feature # CHG-20261206-01:Mac 安裝 llm-check(安裝腳本的行為場景)
 │   ├── parity.feature         # CHG-20261123-01 T2:並行比對工具
 │   └── …                      # canvas、file_dnd、heavy_lock、local_review_opus、mcp_registry、pause_tone、settings、timeline_editor、wizard_speed
 ├── scripts/                   # 開發流程腳本(CHG-20261022-03)
@@ -133,12 +135,14 @@ podcast-studio/
 │   ├── local_review.py        # 本機審議會(DIR-1),以 PR 留言貼各席意見
 │   ├── review_decision.py     # 驗證統整席判定 JSON,以 PR 留言貼判定(DIR-6)
 │   ├── check.sh               # 產品測試載具:以 uv 暫時環境執行 pytest
-│   └── deploy_local.sh        # 本機部署(main → 重啟 7860 的 studio_server.py)
+│   ├── deploy_local.sh        # 本機部署(main → 重啟 7860 的 studio_server.py)
+│   └── install_llm_check_mac.sh # Apple Silicon Mac 安裝 llm-check(離線 Metal 建置、模型自 Ollama 快取 APFS clone;CHG-20261206-01)
 ├── tests/
 │   ├── conftest.py            # 把 repo 根目錄放進 sys.path
 │   ├── test_*.py              # 產品程式的 pytest(CHG-20261022-01)
 │   ├── test_parity_adapter.py # 比對工具 Python 轉接器的 pytest(CHG-20261123-01 T2)
 │   ├── test_ci_rust_job.py    # CI Rust job、deny.toml、ci.feature 新場景的結構測試(CHG-20261123-01 T3)
+│   ├── test_install_llm_check_mac.py # Mac 安裝腳本的測試(平台無關部分三平台跑;完整流程只在 Apple Silicon Mac;CHG-20261206-01)
 │   ├── ui_check.py            # UI 互動檢查(Playwright 無頭 Chromium;不屬 pytest,見下表)
 │   ├── integration/           # 真模型 / 真 CLI 整合測試(test_breezy_worker_real.py 以 BreezyVoice venv 執行;test_mcp_registry_real.py 用真 claude / codex CLI 與暫存設定目錄;不列入 check.sh)
 │   └── ci/                    # scripts/ 的單元測試(unittest)
@@ -196,6 +200,7 @@ podcast-studio/
 | `.review/` | 本機審議 Codex 席的 PR head 唯讀檢視 | `.gitignore`;只由 `scripts/local_review.py` 建立與移除,平時不存在(CHG-20261028-01) | 〔觀察〕 |
 | `scripts/check.sh` | 產品測試載具(CHG-20261022-01 T1):以 uv 暫時環境帶 pytest、fastapi 等依賴執行 `pytest -q tests/` | 可帶測試路徑或 pytest 參數;CI `program` job 與 `scripts/deploy_local.sh` 都會執行 | 〔觀察〕 |
 | `scripts/deploy_local.sh` | 本機部署:在乾淨的 main 上 `pull --ff-only`,重啟 7860 網頁伺服器(`uv run --script studio_server.py`),驗證只綁本機 | 只寫入 `outputs/` 下的 pidfile 與 log | 〔觀察〕 |
+| `scripts/install_llm_check_mac.sh` | Apple Silicon Mac 安裝內建引擎命令列工具 `llm-check`(CHG-20261206-01):前置檢查(cargo、rustup、`rust-toolchain.toml` 釘版工具鏈、cmake、Xcode Command Line Tools,缺少只印說明)→ `cargo build --release -p llm --features metal --bin llm-check --locked --offline` → 安裝到 `~/.local/share/podcast-studio/llm/llm-check`(暫存名 + `mv`;只在目標不存在,或有標記檔 `.installed-by-podcast-studio` 且目標是一般檔時替換)→ 依 `llm-check list` 的清單,從 Ollama 快取(`${OLLAMA_MODELS:-~/.ollama/models}`)以 `cp -c`(APFS clone)放入 `models/`(manifest 的 model 層 digest 與 size 都相符才用)→ `~/.local/bin/llm-check` 寫 sh 包裝(第二行標記,`exec` 實際執行檔;不存在或帶標記才寫)→ 模型齊全時 `llm-check verify`。參數只有 `--dry-run`、`--help`;退出碼 0 / 1 / 2 / 3 | 只限 Apple Silicon macOS(`uname` 為 Darwin、arm64);相容 bash 3.2;零網路(cargo 一律 `--locked --offline`,設 `CARGO_NET_OFFLINE=true`、`RUSTUP_AUTO_INSTALL=0`;不呼叫下載或版本控制工具;clone 失敗或快取不符只印取得說明,不下載、不完整複製);不刪檔(只刪安裝目錄內本次自己建立的暫存檔;Ollama 快取只讀);寫入範圍只有安裝目錄與包裝腳本(`--dry-run` 不寫任何檔、不建置);不用 sudo、不建符號連結、不改 shell 設定檔。測試專用環境變數 `LLM_INSTALL_EXE`(以指定的執行檔代替建置,不屬使用者介面);測試 `tests/test_install_llm_check_mac.py` | 〔觀察〕CHG-20261206-01 T2 |
 | `tests/`(根層) | 產品程式的 pytest:設定、節點、執行器、重型鎖、伺服器核心 / 檔案 / 設定 API、前端靜態檢查、預設範本 | 以 `./scripts/check.sh` 執行;模型呼叫一律以替身取代;ADP-6 的結案以 ACC 為準 | 〔觀察〕 |
 | `tests/ui_check.py` | UI 互動檢查(CHG-20261022-01 T14):PEP 723 script(playwright 1.64.1),本行程內以替身執行器與替身 Ollama 清單啟動 `create_app()`(隨機空閒埠,設定資料庫與 `outputs/`、`workflows/` 放暫存目錄),以無頭 Chromium 操作 ⚙ → 設定 › 進階流程、拖節點、連線、拖檔、釘住、設定存檔;截圖寫 `outputs/ui_check/` | `uv run --script tests/ui_check.py`;需先安裝 Chromium(前置 P2);檔名不是 `test_*.py`,`./scripts/check.sh` 與 CI 不執行 | 〔觀察〕 |
 | `tests/ui_check.py`(CHG-20261022-04 T9 擴充) | 拆成 `canvas`(上一列)與 `editor` 兩組,各用自己的暫存目錄與伺服器;不帶參數兩組都跑,`--only editor` 只跑 editor;editor 的合成走真正的 `tts_service.synth`,只把 worker 換成本機 Python 替身,匯出與注音以替身取代;截圖 `home.png`、`wizard.png`、`full.png`、`editor.png`、`tone.png`、`disclaimer.png` | DIR-5 修正輪加入「合成中途試聽」與「停頓 0 秒仍可拖拉」情境 | 〔觀察〕 |
