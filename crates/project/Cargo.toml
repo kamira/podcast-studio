@@ -13,7 +13,7 @@ publish = false
 # path 相依須帶 version(cargo-deny bans.wildcards = "deny";CHG-20261124-01 合併 PR #174 的教訓)。
 [dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 studio-core = { path = "../studio-core", version = "=0.0.0" }
 safe-fs = { path = "../safe-fs", version = "=0.0.0" }
 
