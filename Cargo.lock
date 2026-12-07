@@ -377,6 +377,7 @@ dependencies = [
  "serde",
  "serde_json",
  "studio-core",
+ "timeline",
 ]
 
 [[package]]
@@ -606,6 +607,13 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "timeline"
+version = "0.0.0"
+dependencies = [
+ "project",
 ]
 
 [[package]]

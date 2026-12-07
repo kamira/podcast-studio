@@ -68,7 +68,7 @@ use serde_json::{Map, Value, json};
 use crate::Outcome;
 use crate::units::ERROR_TYPE;
 
-fn type_error() -> Outcome {
+pub(crate) fn type_error() -> Outcome {
     Outcome::Error {
         class: ERROR_TYPE.to_string(),
     }
