@@ -68,17 +68,17 @@ use serde_json::{Map, Value, json};
 use crate::Outcome;
 use crate::units::ERROR_TYPE;
 
-fn type_error() -> Outcome {
+pub(crate) fn type_error() -> Outcome {
     Outcome::Error {
         class: ERROR_TYPE.to_string(),
     }
 }
 
-fn error_result(e: &Error) -> Outcome {
+pub(crate) fn error_result(e: &Error) -> Outcome {
     Outcome::Ok(json!({"class": e.class(), "errors": e.errors()}))
 }
 
-fn value_result(value: Value) -> Outcome {
+pub(crate) fn value_result(value: Value) -> Outcome {
     let repr = pyjson::dumps_sorted(&value);
     Outcome::Ok(json!({"value": value, "repr": repr}))
 }

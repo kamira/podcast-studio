@@ -20,6 +20,7 @@ pub mod py;
 pub mod units;
 pub mod units_project;
 pub mod units_safe_fs;
+pub mod units_timeline;
 
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
@@ -137,6 +138,7 @@ impl Registry {
     /// `project.is_default_post`、`project.effective`(T3)與 `project.load`、`project.load_version`、
     /// `project.list_history`、`project.list_projects`、`project.disk_usage`(T4)與 `project.save_sequence`、
     /// `project.create`(T6;見 [`units_project`]);
+    /// `timeline.constants`、`timeline.split_cue_text`(CHG-20261207-02 T1)、`timeline.layout`(T2;見 [`units_timeline`]);
     /// 環境變數 `PARITY_TEST_SLEEP=1` 時另登錄測試專用的 `demo.sleep`。
     /// 路線圖第 2 筆起,各模組的 Rust 單元在此登錄。
     pub fn builtin() -> Self {
@@ -224,6 +226,12 @@ impl Registry {
         );
         r.register("project.unlink_in", units_project::project_unlink_in);
         r.register("project.check_quota", units_project::project_check_quota);
+        r.register("timeline.constants", units_timeline::timeline_constants);
+        r.register(
+            "timeline.split_cue_text",
+            units_timeline::timeline_split_cue_text,
+        );
+        r.register("timeline.layout", units_timeline::timeline_layout);
         if std::env::var_os("PARITY_TEST_SLEEP").is_some_and(|v| v == "1") {
             r.register("demo.sleep", demo::sleep);
         }

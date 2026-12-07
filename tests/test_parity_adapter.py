@@ -17,9 +17,13 @@ L2(提供方側):轉接器輸出符合 JSON 行協定——每行一個 JSON 物
 T6 寫入類案例結束後 `project.ROOT`、`project.time`、`project.secrets` 與 `project` logger 的 handler 還原、工作目錄不存在):fixture 每個案例的 Python 結果等於以 Python 為錨的預期結果表
 (`crates/parity/tests/data/project_expected.json`);轉接器載入的 `project`、`breezy_worker` 是 repo 根目錄的
 產品模組(`project.py` 頂層 import `fcntl`,這些測試在 Windows 略過)。
-約束:轉接器只 import 標準函式庫與明列的產品模組 `{names, value_checks, safe_fs, project}`(CHG-20261124-01 代決 13、
-CHG-20261125-01 代決 11、CHG-20261128-01 代決 10);`project` 只能在 `project_*` / `_project_*` 函式內延後 import,
-不得在檔頂 import(事實 H)。
+`timeline.*` 三個單元(CHG-20261207-02 T1 `constants`、`split_cue_text`,T2 `layout`):fixture 每個案例的 Python 結果等於以 Python 為錨的
+預期結果表(`crates/parity/tests/data/timeline_expected.json`);轉接器載入的 `timeline` 是 repo 根目錄的產品模組
+(`timeline.py` 頂層 import `project`,這些測試在 Windows 略過)。
+約束:轉接器只 import 標準函式庫與明列的產品模組 `{names, value_checks, safe_fs, project, timeline}`(CHG-20261124-01 代決 13、
+CHG-20261125-01 代決 11、CHG-20261128-01 代決 10、CHG-20261207-02 代決 10);`project` 只能在 `project_*` / `_project_*` /
+`timeline_*` / `_timeline_*` 函式內延後 import,`timeline` 只能在 `timeline_*` / `_timeline_*` 函式內延後 import,
+都不得在檔頂 import(CHG-20261128-01 事實 H、CHG-20261207-02 事實 L)。
 
 轉接器以子程序執行(與 `parity` 比對器相同的呼叫方式),不 import 進測試行程。
 """
@@ -834,12 +838,65 @@ def test_轉接器延後_import_的_project_是_repo_根目錄的產品模組():
     assert files == [ROOT / "project.py", ROOT / "breezy_worker.py"]
 
 
-def project_imports_outside_units(source):
-    """回傳 `import project` 出現在 `project_*` / `_project_*` 函式以外的行號(含檔頂)。"""
+# ---------- L1:產品模組單元 timeline.*(CHG-20261207-02 T1、T2) ----------
+
+TIMELINE_FIXTURES = ROOT / "crates" / "parity" / "fixtures" / "timeline"
+TIMELINE_EXPECTED = ROOT / "crates" / "parity" / "tests" / "data" / "timeline_expected.json"
+TIMELINE_UNITS = ["constants", "split_cue_text", "layout"]
+
+
+@needs_posix_project
+@pytest.mark.parametrize("name", TIMELINE_UNITS)
+def test_timeline_各案例等於預期結果表(name):
+    fixture = json.loads((TIMELINE_FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
+    unit = f"timeline.{name}"
+    assert fixture["unit"] == unit
+    table = json.loads(TIMELINE_EXPECTED.read_text(encoding="utf-8"))[unit]
+    assert set(table) == {c["id"] for c in fixture["cases"]}
+    got = responses_split_on_newline(run_adapter(unit, fixture["cases"]))
+    assert [r["id"] for r in got] == [c["id"] for c in fixture["cases"]]
+    for case, resp in zip(fixture["cases"], got):
+        assert strip(resp) == table[case["id"]]["all"], case["id"]
+
+
+def test_timeline_單元與預期結果表一一對應():
+    assert sorted(p.stem for p in TIMELINE_FIXTURES.glob("*.json")) == sorted(TIMELINE_UNITS)
+    table = json.loads(TIMELINE_EXPECTED.read_text(encoding="utf-8"))
+    assert sorted(table) == sorted(f"timeline.{n}" for n in TIMELINE_UNITS)
+
+
+@needs_posix_project
+def test_轉接器延後_import_的_timeline_是_repo_根目錄的產品模組():
+    probe = (
+        "import runpy, sys\n"
+        "g = runpy.run_path(sys.argv[1], run_name='adapter_probe')\n"
+        "assert not {'timeline', 'project'} & set(sys.modules), '不得在檔頂 import timeline、project'\n"
+        "g['timeline_constants'](None)\n"
+        "print(sys.modules['timeline'].__file__)\n"
+        "print(sys.modules['project'].__file__)\n"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", probe, str(ADAPTER)],
+        capture_output=True, timeout=60, check=False, cwd=str(ADAPTER.parent),
+        env=dict(os.environ, PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1"),
+    )
+    assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")
+    files = [Path(line).resolve() for line in proc.stdout.decode("utf-8").splitlines()]
+    assert files == [ROOT / "timeline.py", ROOT / "project.py"]
+
+
+# ---------- 約束:project、timeline 只在對應單元內延後 import ----------
+
+TIMELINE_PREFIXES = ("timeline_", "_timeline_")
+PROJECT_PREFIXES = ("project_", "_project_", *TIMELINE_PREFIXES)
+
+
+def imports_outside_units(source, module, prefixes):
+    """回傳 `import <module>` 出現在名稱以 `prefixes` 開頭的函式以外的行號(含檔頂)。"""
     tree = ast.parse(source)
     allowed = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name.startswith(("project_", "_project_")):
+        if isinstance(node, ast.FunctionDef) and node.name.startswith(prefixes):
             allowed.update(id(n) for n in ast.walk(node))
     bad = []
     for node in ast.walk(tree):
@@ -848,26 +905,39 @@ def project_imports_outside_units(source):
             names = [a.name.split(".")[0] for a in node.names]
         elif isinstance(node, ast.ImportFrom) and node.module:
             names = [node.module.split(".")[0]]
-        if "project" in names and id(node) not in allowed:
+        if module in names and id(node) not in allowed:
             bad.append(node.lineno)
     return bad
 
 
-def test_project_只在_project_單元內延後_import():
+def test_project_只在_project_與_timeline_單元內延後_import():
     source = ADAPTER.read_text(encoding="utf-8")
-    assert project_imports_outside_units(source) == []
+    assert imports_outside_units(source, "project", PROJECT_PREFIXES) == []
     assert "import project as pj" in source
     # 反向確認:在暫存副本(只在記憶體中)的檔頂或其他函式加 import project,斷言會被找出
-    assert project_imports_outside_units("import project\n" + source) == [1]
-    assert project_imports_outside_units(source + "\ndef other():\n    import project\n") != []
+    assert imports_outside_units("import project\n" + source, "project", PROJECT_PREFIXES) == [1]
+    assert imports_outside_units(source + "\ndef other():\n    import project\n", "project", PROJECT_PREFIXES) != []
+
+
+def test_timeline_只在_timeline_單元內延後_import():
+    source = ADAPTER.read_text(encoding="utf-8")
+    assert imports_outside_units(source, "timeline", TIMELINE_PREFIXES) == []
+    assert "import timeline as tl" in source
+    # 反向確認:檔頂、其他函式與 project_* 函式內的 import timeline 都會被找出
+    assert imports_outside_units("import timeline\n" + source, "timeline", TIMELINE_PREFIXES) == [1]
+    for name in ("other", "project_x"):
+        extra = f"\ndef {name}():\n    import timeline\n"
+        assert imports_outside_units(source + extra, "timeline", TIMELINE_PREFIXES) != [], name
 
 
 # ---------- 約束:只 import 標準函式庫與明列的產品模組 ----------
 
 # 轉接器可 import 的產品模組(CHG-20261124-01 代決 13、CHG-20261125-01 代決 11;
 # 只放三平台都能載入、不依賴 fcntl 等的模組)。`project` 依賴 fcntl,只能在 project.* 單元內延後 import
-# (CHG-20261128-01 代決 10,由 test_project_只在_project_單元內延後_import 斷言)。
-ALLOWED_PRODUCT_MODULES = frozenset({"names", "value_checks", "safe_fs", "project"})
+# (CHG-20261128-01 代決 10),或在 timeline.* 單元內;`timeline` import `project`,只能在 timeline.* 單元內延後 import
+# (CHG-20261207-02 代決 10)。由 test_project_只在_project_與_timeline_單元內延後_import 與
+# test_timeline_只在_timeline_單元內延後_import 斷言。
+ALLOWED_PRODUCT_MODULES = frozenset({"names", "value_checks", "safe_fs", "project", "timeline"})
 
 
 def imports_outside_allowed(source):

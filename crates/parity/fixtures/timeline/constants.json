@@ -1,0 +1,6 @@
+{
+  "unit": "timeline.constants",
+  "cases": [
+    {"id": "null_input", "input": null}
+  ]
+}

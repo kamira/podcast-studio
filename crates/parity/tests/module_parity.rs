@@ -13,6 +13,8 @@
 //! 照舊比對——Windows 的對照改由 `safe_fs_expected.rs` 進行。
 //! `project.*`(CHG-20261128-01 T1):同理,Windows 上略過 `fixtures/project/`(`project.py` 頂層 import `fcntl`),
 //! 改由 `project_parity.rs` 的預期結果表對照;macOS / Linux 照常以真轉接器比對。
+//! `timeline.*`(CHG-20261207-02 T1):同理,Windows 上略過 `fixtures/timeline/`(`timeline.py` 頂層 import `project`),
+//! 改由 `timeline_parity.rs` 的預期結果表對照。
 //!
 //! 直譯器沿用比對工具的取得順序:環境變數 `PARITY_PYTHON` → 平台預設值。
 
@@ -41,7 +43,8 @@ fn collect_json(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// Windows 上略過的 fixture 目錄(Python 端無法在 Windows 執行)與改用的對照測試:
-/// `safe_fs/`(CHG-20261125-01 代決 10)、`project/`(`project.py` 頂層 import `fcntl`,CHG-20261128-01 事實 H)。
+/// `safe_fs/`(CHG-20261125-01 代決 10)、`project/`(`project.py` 頂層 import `fcntl`,CHG-20261128-01 事實 H)、
+/// `timeline/`(`timeline.py` 頂層 import `project`,CHG-20261207-02 事實 L)。
 const SKIP_ON_WINDOWS: &[(&str, &str)] = &[
     (
         "safe_fs",
@@ -50,6 +53,10 @@ const SKIP_ON_WINDOWS: &[(&str, &str)] = &[
     (
         "project",
         "project.py 在 Windows 無法執行(CHG-20261128-01 事實 H),改由 project_parity.rs 對照",
+    ),
+    (
+        "timeline",
+        "timeline.py 頂層 import project,在 Windows 無法執行(CHG-20261207-02 事實 L),改由 timeline_parity.rs 對照",
     ),
 ];
 
