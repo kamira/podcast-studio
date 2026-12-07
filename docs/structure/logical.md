@@ -19,6 +19,7 @@
 > 2026-12-05 依 CHG-20261202-01 結構文件更新(T3):相依方向補 Rust `llm` → `llama-cpp-2`、`project`(`sha256`、`pystr`);外部引擎列註明 Rust 應用程式的語言模型不需要 Ollama,Python 版與治理工具仍需要。
 > 2026-12-05 依 CHG-20261202-01 結構文件更新(T4):相依方向補命令列驗收工具 `llm-check`(`crates/llm/src/bin/llm-check.rs`)→ `llm::cli` → `llm` 的清單、模型目錄與推理引擎,為 `llm` 目前唯一的呼叫端。
 > 2026-12-06 依 CHG-20261206-01 結構文件更新(T2):外部引擎列補 Mac 安裝期以 Ollama 快取(只讀)為模型來源之一;相依方向補安裝腳本 `scripts/install_llm_check_mac.sh` → `llm-check`(`list`、`verify`)與 Ollama 快取。
+> 2026-12-07 依 CHG-20261207-02 結構文件更新(T2):相依方向補 Rust `timeline` → `project`、`parity` → `timeline`(目前沒有產品呼叫端、Python 流程不變)。
 
 ## 分層 / 模組
 
@@ -322,6 +323,8 @@ flowchart LR
 〔觀察〕Rust workspace(CHG-20261128-01 T4):`project`(`crates/project`,`project.py` 的 Rust 版)→ `studio-core`(`names`、`value_checks`)、`safe-fs`;`parity` → `project`。Rust `project` **目前沒有產品呼叫端**——網頁、MCP 伺服器與上列 Python 流程都不變,仍只經 `project.py` 存取 `projects/`;唯一的執行檔 `project-readonly-dump` 只供下節的唯讀比對使用。T6 起 `project` 也有寫入 API(`project::write`:`save`、`update`、`restore`、`create`),同樣沒有產品呼叫端,目前只在測試與比對單元自己排他建立的暫存目錄內寫入;流程見「CHG-20261128-01:Rust 存檔流程」。
 
 〔觀察〕Rust workspace(CHG-20261202-01 T3):`llm`(`crates/llm`,`taiwan_ai.chat` / `unload_llms` 的 Rust 版)→ `llama-cpp-2`(第三方,內含 llama.cpp C/C++ 原始碼,行程內執行)、`project`(只用 `sha256` 與 `pystr`:模型檔與內嵌範本的 SHA-256、Python `str.strip()` 的空白字元集)。`llm` **目前沒有產品呼叫端**,唯一的呼叫端是同 crate 的命令列驗收工具 `llm-check`(T4:`src/bin/llm-check.rs` → `llm::cli::run` → `catalog`、`models_dir`、`engine::Engine` / `LlamaGenerator`;子命令 `list`、`verify`、`generate`,只讀 `--models-dir`(未指定時程式旁的 `models/`)、`--prompt-file`、`--system-file`,不讀寫 `projects/`、`config/`、`outputs/`,不取重型工作鎖,代決 11、15),不建立任何網路連線、不讀寫模型目錄以外的檔案;Python `taiwan_ai.chat()` 照舊經 Ollama。
+
+〔觀察〕Rust workspace(CHG-20261207-02):`timeline`(`crates/timeline`,`timeline.py` 的 Rust 版)→ `project`(`Project` 型別、`post` 的語速 / 停頓 / 後製是否有效、`pystr`),與 Python `timeline` → `project` 的方向相同,沒有第三方相依;`parity` → `timeline`(比對單元 `timeline.*`)。`timeline` **目前沒有產品呼叫端**——預覽與匯出仍呼叫 `timeline.py` 的 `layout()`;只計算記憶體中的資料,不讀寫檔案、不連網。
 
 〔觀察〕Mac 安裝(CHG-20261206-01 T2):`scripts/install_llm_check_mac.sh` → cargo(離線建置 `llm-check`)、剛安裝的 `llm-check`(讀 `list` 的「清單:」行與 `verify` 的退出碼、「不符:」行,成為這兩個輸出格式的讀取方)、Ollama 快取(只讀 manifest 與 blob)。安裝後的呼叫路徑為 `~/.local/bin/llm-check`(sh 包裝)→ `exec` → `~/.local/share/podcast-studio/llm/llm-check`,`current_exe` 為實際路徑,模型目錄為同目錄的 `models/`。
 

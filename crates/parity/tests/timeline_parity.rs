@@ -1,4 +1,4 @@
-//! `timeline.*` 比對單元與以 Python 為錨的預期結果表(CHG-20261207-02 代決 7、10、11;T1 起)。
+//! `timeline.*` 比對單元與以 Python 為錨的預期結果表(CHG-20261207-02 代決 7、10、11;T1、T2)。
 //!
 //! 表在 `tests/data/timeline_expected.json`:`{單元: {案例 id: {"all": <結果>}}}`,`<結果>` 為協定形式的
 //! `{"outcome", "value" | "code" | "class"}`。三平台結果相同,只有 `all` 欄。
@@ -10,7 +10,8 @@
 //! - macOS / Linux:1~500 字每種長度(沒有標點)的 `split_cue_text` 兩邊逐一比對,共 500 筆,不放進 fixture;
 //! - macOS / Linux:以真 `parity` 執行檔跑每份 `fixtures/timeline/*.json`,exit 0、最後一行「結論:一致」。
 //!
-//! 對應 `features/timeline_rust.feature`「長句切成多段字幕」「切點靠向標點」「切點剛好在一半時取偶數」(T1)。
+//! 對應 `features/timeline_rust.feature`「長句切成多段字幕」「切點靠向標點」「切點剛好在一半時取偶數」(T1)與
+//! 「整個專案的排程與 Python 相同」(T2,fixture 案例 `full_project`)。
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -25,6 +26,7 @@ use serde_json::Value;
 const FIXTURES: &[(&str, &str, usize)] = &[
     ("timeline.constants", "constants.json", 1),
     ("timeline.split_cue_text", "split_cue_text.json", 66),
+    ("timeline.layout", "layout.json", 98),
 ];
 
 /// 略過 Python 端時印出的原因。
