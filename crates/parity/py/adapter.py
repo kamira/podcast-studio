@@ -64,7 +64,8 @@ T7 加回收與清理 4 個單元:`project.trash`(同 T6 的時鐘替身)、`pro
 `timeline` 只在 `timeline_*` / `_timeline_*` 函式內延後 import(`tests/test_parity_adapter.py` 以 AST 斷言)。
 T1 兩個單元:`timeline.constants`(四個常數,字元集合為排序後的碼位)、`timeline.split_cue_text`(輸入為字串或
 `{"parts"}`,接受時回 `{"value": [各段文字…]}`;每段最多 24 字,不需要精簡形式);輸入格式不符為 `error type`。
-都是純計算,不寫任何檔案。
+T2 加 `timeline.layout`:輸入 `{"project"}`(`segments[].text` 可為 `{"parts"}`),以 `Project.from_dict` 驗證後呼叫 `layout()`,
+接受時回 `{"value": 排程, "repr"}`,驗證失敗回 `{"class", "errors"}`。都是純計算,不寫任何檔案。
 """
 from __future__ import annotations
 
@@ -1507,6 +1508,30 @@ def timeline_split_cue_text(value):
     return {"value": tl.split_cue_text(_project_text_value(value))}
 
 
+def _timeline_project_data(value):
+    """`{"project"}` → 交給 `Project.from_dict` 的專案(片段文字的 `{"parts"}` 在驗證前展開);缺 `project` → error type。"""
+    if not isinstance(value, dict) or "project" not in value:
+        raise _type_error()
+    data = value["project"]
+    if not isinstance(data, dict) or not isinstance(data.get("segments"), list):
+        return data
+    return {**data, "segments": [
+        {**s, "text": _project_text_value(s["text"])} if isinstance(s, dict) and isinstance(s.get("text"), dict) else s
+        for s in data["segments"]]}
+
+
+def timeline_layout(value):
+    """timeline.layout:`{"project"}` → 以 `Project.from_dict` 驗證後的 `layout()` 結果;驗證失敗回 `{"class", "errors"}`。"""
+    import project as pj
+    import timeline as tl
+    data = _timeline_project_data(value)
+    try:
+        proj = pj.Project.from_dict(data)
+    except pj.ProjectError as e:
+        return _project_error_result(e, pj)
+    return _value_result(tl.layout(proj))
+
+
 def build_units(environ=None):
     """單元登錄字典(單元名 → 函式)。路線圖第 2 筆起,各模組的 Python 端單元在此登錄。"""
     environ = os.environ if environ is None else environ
@@ -1563,6 +1588,7 @@ def build_units(environ=None):
         "project.check_quota": project_check_quota,
         "timeline.constants": timeline_constants,
         "timeline.split_cue_text": timeline_split_cue_text,
+        "timeline.layout": timeline_layout,
     }
     if environ.get("PARITY_TEST_SLEEP") == "1":
         units["demo.sleep"] = demo_sleep

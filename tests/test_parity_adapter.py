@@ -17,7 +17,7 @@ L2(提供方側):轉接器輸出符合 JSON 行協定——每行一個 JSON 物
 T6 寫入類案例結束後 `project.ROOT`、`project.time`、`project.secrets` 與 `project` logger 的 handler 還原、工作目錄不存在):fixture 每個案例的 Python 結果等於以 Python 為錨的預期結果表
 (`crates/parity/tests/data/project_expected.json`);轉接器載入的 `project`、`breezy_worker` 是 repo 根目錄的
 產品模組(`project.py` 頂層 import `fcntl`,這些測試在 Windows 略過)。
-`timeline.*` 兩個單元(CHG-20261207-02 T1 `constants`、`split_cue_text`):fixture 每個案例的 Python 結果等於以 Python 為錨的
+`timeline.*` 三個單元(CHG-20261207-02 T1 `constants`、`split_cue_text`,T2 `layout`):fixture 每個案例的 Python 結果等於以 Python 為錨的
 預期結果表(`crates/parity/tests/data/timeline_expected.json`);轉接器載入的 `timeline` 是 repo 根目錄的產品模組
 (`timeline.py` 頂層 import `project`,這些測試在 Windows 略過)。
 約束:轉接器只 import 標準函式庫與明列的產品模組 `{names, value_checks, safe_fs, project, timeline}`(CHG-20261124-01 代決 13、
@@ -838,11 +838,11 @@ def test_轉接器延後_import_的_project_是_repo_根目錄的產品模組():
     assert files == [ROOT / "project.py", ROOT / "breezy_worker.py"]
 
 
-# ---------- L1:產品模組單元 timeline.*(CHG-20261207-02 T1) ----------
+# ---------- L1:產品模組單元 timeline.*(CHG-20261207-02 T1、T2) ----------
 
 TIMELINE_FIXTURES = ROOT / "crates" / "parity" / "fixtures" / "timeline"
 TIMELINE_EXPECTED = ROOT / "crates" / "parity" / "tests" / "data" / "timeline_expected.json"
-TIMELINE_UNITS = ["constants", "split_cue_text"]
+TIMELINE_UNITS = ["constants", "split_cue_text", "layout"]
 
 
 @needs_posix_project
