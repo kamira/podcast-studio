@@ -60,6 +60,11 @@ T6 加寫入 2 個單元:`project.save_sequence`(`{"tree", "outside"?, "clock", 
 T7 加回收與清理 4 個單元:`project.trash`(同 T6 的時鐘替身)、`project.startup_cleanup`(`now_us` 微秒)、
 `project.unlink_in`、`project.check_quota`——同一種工作目錄,回呼叫結果與最後帶內容的樹(`check_quota` 同 T4 讀取類,
 另回 `changed`);案例結束一律還原並刪除工作目錄。
+`timeline.*` 單元(CHG-20261207-02 代決 10):`timeline.py` 頂層 import `project`,同樣無法在 Windows 載入,所以
+`timeline` 只在 `timeline_*` / `_timeline_*` 函式內延後 import(`tests/test_parity_adapter.py` 以 AST 斷言)。
+T1 兩個單元:`timeline.constants`(四個常數,字元集合為排序後的碼位)、`timeline.split_cue_text`(輸入為字串或
+`{"parts"}`,接受時回 `{"value": [各段文字…]}`;每段最多 24 字,不需要精簡形式);輸入格式不符為 `error type`。
+都是純計算,不寫任何檔案。
 """
 from __future__ import annotations
 
@@ -1481,6 +1486,27 @@ def project_check_quota(value):
     return _project_fs_case(value, action)
 
 
+# ---------- timeline.* 單元(CHG-20261207-02 代決 10;Rust 端在 crates/parity/src/units_timeline.rs) ----------
+# 只在 timeline_* / _timeline_* 函式內才 import timeline(timeline.py 頂層 import project,Windows 上無法載入)。
+
+
+def timeline_constants(_value):
+    """timeline.constants:忽略輸入;回四個常數(字元集合以排序後的碼位列出)。"""
+    import timeline as tl
+    return {
+        "cue_max_chars": tl.CUE_MAX_CHARS,
+        "cue_snap": tl.CUE_SNAP,
+        "cue_breaks": sorted(map(ord, tl.CUE_BREAKS)),
+        "cue_trim": sorted(map(ord, tl.CUE_TRIM)),
+    }
+
+
+def timeline_split_cue_text(value):
+    """timeline.split_cue_text:輸入為字串或 `{"parts"}` → `{"value": [各段文字…]}`。"""
+    import timeline as tl
+    return {"value": tl.split_cue_text(_project_text_value(value))}
+
+
 def build_units(environ=None):
     """單元登錄字典(單元名 → 函式)。路線圖第 2 筆起,各模組的 Python 端單元在此登錄。"""
     environ = os.environ if environ is None else environ
@@ -1535,6 +1561,8 @@ def build_units(environ=None):
         "project.startup_cleanup": project_startup_cleanup,
         "project.unlink_in": project_unlink_in,
         "project.check_quota": project_check_quota,
+        "timeline.constants": timeline_constants,
+        "timeline.split_cue_text": timeline_split_cue_text,
     }
     if environ.get("PARITY_TEST_SLEEP") == "1":
         units["demo.sleep"] = demo_sleep

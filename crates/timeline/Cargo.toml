@@ -1,0 +1,17 @@
+[package]
+name = "timeline"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "時間軸計算:字幕切分與片段、畫面軌排程(timeline.py 的 Rust 版,CHG-20261207-02)"
+# 不發佈;授權宣告與路線圖第 24 筆一併決定。cargo-deny 的 [licenses.private] 依此略過本 crate
+publish = false
+
+# 相依(CHG-20261207-02 代決 3):只有 workspace 內的 project(Python timeline → project 的相依方向相同),沒有第三方 crate。
+# path 相依須帶 version(cargo-deny bans.wildcards = "deny";CHG-20261124-01 合併 PR #174 的教訓)。
+[dependencies]
+project = { path = "../project", version = "=0.0.0" }
+
+[lib]
+name = "timeline"
+path = "src/lib.rs"
