@@ -13,7 +13,7 @@ publish = false
 # 命令列以標準函式庫解析,測試只用內建 #[test]。
 [dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 # 帶 version,cargo-deny bans 才不會把無版本的 path 相依判為 wildcard(合併 PR #174 CI 發現)
 studio-core = { path = "../studio-core", version = "=0.0.0" }
 # 比對單元 safe_fs.* 呼叫 safe-fs(CHG-20261125-01 代決 3);同樣帶 version(H-5)
