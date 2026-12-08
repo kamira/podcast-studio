@@ -190,7 +190,7 @@ impl TimelineView {
         if let Some(left) = jump {
             area = area.horizontal_scroll_offset(left);
         }
-        let width = self.zoom.to_px(tracks.span_seconds()) as f32;
+        let width = tracks.content_px(self.zoom) as f32;
         let output = area.show(ui, |ui| {
             ui.allocate_exact_size(vec2(width, height), Sense::hover());
         });

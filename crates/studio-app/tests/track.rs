@@ -12,7 +12,9 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use project::Project;
 use project::model::{Asset, Image, Segment};
-use studio_app::track::{Block, Kind, Lane, MIN_BLOCK_PX, Tracks, Window, ZOOMS, Zoom, tick_label};
+use studio_app::track::{
+    Block, Kind, Lane, MIN_BLOCK_PX, PENDING_PX, Tracks, Window, ZOOMS, Zoom, tick_label,
+};
 use studio_app::ui;
 use studio_app::ui::timeline::TimelineView;
 
@@ -468,6 +470,107 @@ fn empty_lanes_say_so() {
             assert_eq!(texts.iter().any(|t| t == message), want, "{texts:?}");
         }
     }
+}
+
+/// 共 80 句(約 128 秒,每一級縮放都比視窗寬),最後一句未合成;`pause` 是它前一句之後的停頓,`None` 為預設。
+fn project_with_pending_end(pause: Option<f64>) -> Project {
+    let mut project = project_with(80);
+    project.segments[78].pause_after = pause;
+    project.segments[79].audio = None;
+    project
+}
+
+/// 「#80 未合成」畫在哪裡,以及時間軸畫得到的範圍;沒有畫就是 `None`。
+fn painted_pending(output: &egui::FullOutput) -> Option<(egui::Rect, egui::Rect)> {
+    let at = output
+        .shapes
+        .iter()
+        .position(|s| matches!(&s.shape, Shape::Text(t) if t.galley.job.text == "#80 未合成"))?;
+    let Shape::Text(text) = &output.shapes[at].shape else {
+        return None;
+    };
+    output.shapes[..at]
+        .iter()
+        .rev()
+        .find_map(|s| match &s.shape {
+            Shape::Rect(r) if r.rect.contains(text.pos) => Some((r.rect, s.clip_rect)),
+            _ => None,
+        })
+}
+
+/// 內容只在放不下最後的「未合成」方塊時加寬;節目長度與刻度不受影響。
+#[test]
+fn content_is_widened_only_for_an_unsynthesized_end() {
+    let all_done = Tracks::from_project(&project_with(80));
+    let mut early = project_with(80);
+    early.segments[3].audio = None;
+    let early = Tracks::from_project(&early);
+    let end = Tracks::from_project(&project_with_pending_end(Some(5.0)));
+    for zoom in every_zoom() {
+        for tracks in [&Tracks::default(), &all_done, &early] {
+            assert_eq!(tracks.content_px(zoom), zoom.to_px(tracks.span_seconds()));
+        }
+        let start = end.voice.blocks().last().expect("方塊").start;
+        assert_eq!(end.content_px(zoom), zoom.to_px(start) + PENDING_PX);
+        // 刻度仍停在時間軸終點
+        let left = zoom.to_px(end.span_seconds()) - 400.0;
+        let ticks = end.ticks(
+            zoom,
+            Window {
+                left,
+                width: 2000.0,
+            },
+        );
+        assert!(ticks.iter().all(|(x, _)| *x <= 400.0), "{ticks:?}");
+    }
+    assert_eq!(end.span_seconds(), end.duration().ceil() + 2.0);
+}
+
+/// 節目最後一句未合成時,方塊在總長加停頓的位置:捲到最右邊要看得到整個方塊。
+#[test]
+fn an_unsynthesized_last_segment_can_be_scrolled_into_view() {
+    let mut failures = Vec::new();
+    for pause in [None, Some(5.0)] {
+        let tracks = Tracks::from_project(&project_with_pending_end(pause));
+        for zoom in every_zoom() {
+            let view = RefCell::new(TimelineView::with_zoom(zoom));
+            let mut harness = Harness::builder()
+                .with_size(vec2(900.0, 320.0))
+                .with_max_steps(200) // 滾輪會分成好幾格慢慢捲
+                .with_context_setup(ui::setup)
+                .build_ui(|ui| view.borrow_mut().show(ui, &tracks));
+            harness.run();
+            harness.hover_at(pos2(450.0, 150.0));
+            harness.event(wheel(vec2(-100_000.0, 0.0)));
+            harness.run();
+            assert!(view.borrow().left_seconds() > 0.0, "沒有捲動");
+            let painted = painted_pending(harness.output());
+            // 刻度範圍以外,底色與三條軌的底線仍然畫滿
+            if let Some((_, area)) = painted {
+                let shapes = || {
+                    harness
+                        .output()
+                        .shapes
+                        .iter()
+                        .filter(|s| s.clip_rect == area)
+                };
+                let filled = |s: &egui::epaint::ClippedShape| matches!(&s.shape, Shape::Rect(r) if r.rect == area && r.fill == Color32::WHITE);
+                assert!(shapes().any(filled), "底色沒有畫滿");
+                let lines = shapes().filter(|s| matches!(&s.shape, Shape::LineSegment { points: [a, b], .. } if a.y == b.y && a.x <= area.left() && b.x >= area.right()));
+                assert_eq!(lines.count(), 3, "軌道底線沒有畫滿");
+            }
+            if !painted.is_some_and(|(block, area)| area.contains_rect(block)) {
+                let px = zoom.px_per_second();
+                let seen = painted.map(|(block, area)| (block.x_range(), area.x_range()));
+                failures.push(format!("停頓 {pause:?}、每秒 {px} 像素:{seen:?}"));
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "看不到整個方塊:\n{}",
+        failures.join("\n")
+    );
 }
 
 #[test]

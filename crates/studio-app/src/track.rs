@@ -139,6 +139,8 @@ pub struct Lane {
     reach: Vec<f64>,
     /// 各方塊最小寬度(像素)的最大值。
     min_px: f64,
+    /// 最後一個「未合成」方塊的起點(秒)。
+    last_pending: Option<f64>,
 }
 
 impl Lane {
@@ -157,10 +159,13 @@ impl Lane {
             })
             .collect();
         let min_px = blocks.iter().map(Block::min_px).fold(0.0, f64::max);
+        let last_pending = blocks.iter().rfind(|b| b.kind == Kind::Pending);
+        let last_pending = last_pending.map(|b| b.start);
         Self {
             blocks,
             reach,
             min_px,
+            last_pending,
         }
     }
 
@@ -269,6 +274,14 @@ impl Tracks {
     /// 時間軸畫出的秒數:總長再多留 2 秒,至少 10 秒。
     pub fn span_seconds(&self) -> f64 {
         (self.duration.ceil() + 2.0).max(MIN_SECONDS)
+    }
+
+    /// 捲動內容的寬度(像素):通常是 [`Self::span_seconds`];最後幾句未合成時,方塊在總長加停頓的位置,
+    /// 可能超出,這時加寬到放得下整個方塊(網頁版的方塊也會撐開捲動範圍)。
+    pub fn content_px(&self, zoom: Zoom) -> f64 {
+        let span = zoom.to_px(self.span_seconds());
+        let pending = self.voice.last_pending.map(|s| zoom.to_px(s) + PENDING_PX);
+        pending.map_or(span, |end| span.max(end))
     }
 
     /// 看得到的刻度:相對於可見範圍左緣的像素與文字。包含左緣外面最近的一格,它的文字可能伸進畫面。
