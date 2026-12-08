@@ -9,8 +9,9 @@ use std::path::PathBuf;
 
 use eframe::egui::{Context, Theme, Ui, ViewportBuilder};
 
-use crate::state::State;
+use crate::state::{Action, State};
 use crate::text;
+use timeline::TimelineView;
 
 /// `podcast-studio` 視窗一開始的大小。
 pub const SIZE: [f32; 2] = [800.0, 600.0];
@@ -18,15 +19,39 @@ pub const SIZE: [f32; 2] = [800.0, 600.0];
 /// `podcast-studio` 的視窗內容。
 pub struct App {
     pub state: State,
+    timeline: TimelineView,
+    /// 剛換成另一個專案,下一次繪製時文稿與頁面回到開頭。
+    just_opened: bool,
 }
 
 impl App {
-    /// 畫出目前的頁面,並依使用者的操作換頁。
+    pub fn new(state: State) -> Self {
+        Self {
+            state,
+            timeline: TimelineView::default(),
+            just_opened: false,
+        }
+    }
+
+    /// 時間軸目前的縮放與捲動位置。
+    pub fn timeline(&self) -> &TimelineView {
+        &self.timeline
+    }
+
+    /// 畫出目前的頁面,並依使用者的操作換頁或開啟專案。
     pub fn show(&mut self, ui: &mut Ui) {
         // 畫面文字不能選取:沒有剪貼簿功能,選取只會讓游標變成輸入的樣子
         ui.style_mut().interaction.selectable_labels = false;
-        if let Some(page) = pages::show(ui, &self.state) {
-            self.state.page = page;
+        let just_opened = std::mem::take(&mut self.just_opened);
+        if let Some(action) = pages::show(ui, &self.state, &mut self.timeline, just_opened) {
+            match action {
+                Action::Go(page) => self.state.go(page),
+                Action::Open(name) => {
+                    self.state.open(&name);
+                    self.timeline.rewind();
+                    self.just_opened = true;
+                }
+            }
             ui.request_repaint();
         }
     }
@@ -69,6 +94,5 @@ pub fn open(title: &str, size: [f32; 2], app: impl eframe::App + 'static) -> Res
 /// # Errors
 /// 同 [`open`]。
 pub fn run(root: PathBuf) -> Result<(), String> {
-    let state = State::new(root);
-    open(text::APP_TITLE, SIZE, App { state })
+    open(text::APP_TITLE, SIZE, App::new(State::new(root)))
 }

@@ -15,6 +15,7 @@ pub const LINE: Color32 = Color32::from_rgb(0xd0, 0xd5, 0xdd);
 pub const BG: Color32 = Color32::from_rgb(0xf6, 0xf7, 0xf9);
 pub const PANEL: Color32 = Color32::WHITE;
 pub const ACCENT: Color32 = Color32::from_rgb(0x2f, 0x6f, 0xdd);
+pub const ERROR: Color32 = Color32::from_rgb(0xc9, 0x3c, 0x37);
 
 pub const CARD_HEIGHT: f32 = 152.0;
 const CARD_RADIUS: f32 = 14.0;

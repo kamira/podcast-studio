@@ -12,6 +12,7 @@ use studio_app::{text, ui};
 const TEXT_RS: &str = include_str!("../src/text.rs");
 const HTML: &str = include_str!("../../../static/index.html");
 const PROJECT_JS: &str = include_str!("../../../static/project.js");
+const TIMELINE_JS: &str = include_str!("../../../static/timeline.js");
 const CARGO_LOCK: &str = include_str!("../../../Cargo.lock");
 const FONT_LICENSE: &str = include_str!("../assets/fonts/LICENSE");
 
@@ -25,6 +26,9 @@ fn reused() -> Vec<(&'static str, &'static str, String)> {
     };
     let lane = |t: &str| format!("<span class=\"tl-label\">{t}</span>");
     let button = |t: &str| format!("\">{t}</button>");
+    let panel = |t: &str| format!("<h2 class=\"panel-title\">{t}</h2>");
+    let [before, after] = text::OPEN_FAILED;
+    let open_failed = format!("\"{before}\" + name + \"{after}\" + S.errorText(r)");
     vec![
         (text::APP_TITLE, HTML, title(text::APP_TITLE)),
         (text::WIZARD, HTML, card(text::WIZARD)),
@@ -107,11 +111,45 @@ fn reused() -> Vec<(&'static str, &'static str, String)> {
             PROJECT_JS,
             format!("if (!a) return \"{}\";", text::ASSET_REMOVED),
         ),
+        (text::SELECT_PROJECT, HTML, panel(text::SELECT_PROJECT)),
+        (text::SCRIPT, HTML, panel(text::SCRIPT)),
+        (
+            text::PROJECT,
+            HTML,
+            format!(
+                "<span class=\"proj-label\">{}<span class=\"proj-name\">",
+                text::PROJECT
+            ),
+        ),
+        (
+            text::LIST_FAILED,
+            PROJECT_JS,
+            format!("\"{}\" + S.errorText(r)", text::LIST_FAILED),
+        ),
+        (before, PROJECT_JS, open_failed.clone()),
+        (after, PROJECT_JS, open_failed),
+        (
+            text::NOT_SYNTHESIZED,
+            TIMELINE_JS,
+            format!("\"#\" + no + \"{}\"", text::NOT_SYNTHESIZED),
+        ),
+        (
+            text::NO_SEGMENTS,
+            TIMELINE_JS,
+            format!("\"tl-empty\", \"{}\"", text::NO_SEGMENTS),
+        ),
+        (
+            text::NO_IMAGES,
+            PROJECT_JS,
+            format!("el(\"li\", \"muted\", \"{}\")", text::NO_IMAGES),
+        ),
     ]
 }
 
 /// 本筆新增的文字(CHG「## 畫面草稿」);`text.rs` 要多寫一句,先回寫 CHG 再加到這裡。
-const NEW: [&str; 7] = [
+const NEW: [&str; 9] = [
+    "還沒有專案,請先用網頁版建立。",
+    "這個版本只能查看專案,不能修改。",
     "精靈還沒有移到這個版本,請先用網頁版。",
     "設定還沒有移到這個版本,請先用網頁版。",
     "無法開啟視窗:",
@@ -200,7 +238,7 @@ fn sources() -> Vec<(String, String)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut out = Vec::new();
     walk(&root, &root, &mut out);
-    for expected in ["main.rs", "state.rs", "text.rs", "ui/mod.rs"] {
+    for expected in ["main.rs", "state.rs", "text.rs", "view.rs", "ui/mod.rs"] {
         assert!(out.iter().any(|(n, _)| n == expected), "找不到 {expected}");
     }
     out
@@ -324,6 +362,34 @@ fn only_the_ui_module_uses_egui() {
     // 對照:檢查看得到真正的引用
     assert!(uses(&split(include_str!("../src/ui/mod.rs")).0));
     assert!(!uses(&split("//! `egui` 只出現在註解").0));
+}
+
+/// 只讀專案(代決 8):不呼叫寫入、清理與上鎖的函式,也不自己開檔;讀專案只在 `view.rs`,經 `project::read`。
+/// 實際跑過之後檔案沒有變動,由 `readonly.rs` 檢查。
+#[test]
+fn sources_only_read_projects() {
+    let forbidden = [
+        "write::",
+        "project::write",
+        "cleanup",
+        "ProjectLock",
+        "project::lock",
+        "safe_fs",
+        "std::fs",
+        "fs::",
+        "File::",
+        "OpenOptions",
+        "set_var",
+    ];
+    for (name, source) in sources() {
+        let code = split(&source).0;
+        for word in forbidden {
+            assert!(!code.contains(word), "{name} 有 {word}");
+        }
+        if name != "view.rs" {
+            assert!(!code.contains("read::"), "{name} 直接讀專案");
+        }
+    }
 }
 
 /// 不開網址、不連線、不啟動其他程式(代決 9)。

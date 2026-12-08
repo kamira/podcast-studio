@@ -11,9 +11,10 @@ use std::process::Command;
 use eframe::egui::{Key, Vec2, accesskit::Role, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
-use studio_app::state::{Page, Recent, State, root_from_args};
+use studio_app::state::{Page, State, root_from_args};
 use studio_app::text;
 use studio_app::ui::{self, App};
+use studio_app::view::Entry;
 
 type Window = Harness<'static, App>;
 
@@ -21,7 +22,7 @@ fn window_with(size: Vec2, state: State) -> Window {
     let mut harness = Harness::builder()
         .with_size(size)
         .with_context_setup(ui::setup)
-        .build_ui_state(|ui, app: &mut App| app.show(ui), App { state });
+        .build_ui_state(|ui, app: &mut App| app.show(ui), App::new(state));
     harness.run();
     harness
 }
@@ -223,24 +224,31 @@ fn every_page_has_its_title_and_the_right_links() {
     }
 }
 
-/// 完整模式目前只有頁首;專案清單由 T4 加入。
+/// 沒有專案時的完整模式;有專案的情形在 `readonly.rs`。
 #[test]
 fn full_mode_opens_and_leads_back_home() {
     let mut window = window();
     click(&mut window, "完整模式");
     assert_eq!(page(&window), Page::Full);
     window.get_by_label("完整模式");
+    window.get_by_label("還沒有專案,請先用網頁版建立。");
     click(&mut window, "← 首頁");
     assert_eq!(page(&window), Page::Home);
 }
 
+/// 只有一個專案的清單。
+fn recent(name: &str) -> Result<Vec<Entry>, String> {
+    Ok(vec![Entry {
+        name: name.to_owned(),
+        updated: Some("12/07 10:30".to_owned()),
+    }])
+}
+
+/// 真的打開那個專案的情形在 `readonly.rs`;這裡的專案不存在,所以停在完整模式的清單。
 #[test]
 fn recent_project_is_shown_and_opens_full_mode() {
     let mut state = State::new(PathBuf::from("."));
-    state.recent = Some(Recent {
-        name: "示範專案".to_owned(),
-        updated: "12/07 10:30".to_owned(),
-    });
+    state.projects = recent("示範專案");
     let mut window = window_with(Vec2::from(ui::SIZE), state);
     let line = window
         .get_by_label("最近的專案: 示範專案(12/07 10:30)")
@@ -292,10 +300,7 @@ fn pages_fit_small_and_large_windows() {
         for target in Page::ALL {
             let mut state = State::new(PathBuf::from("."));
             state.page = target;
-            state.recent = Some(Recent {
-                name: "長".repeat(64),
-                updated: "12/07 10:30".to_owned(),
-            });
+            state.projects = recent(&"長".repeat(64));
             let window = window_with(size, state);
             if target == Page::Home {
                 let wizard = window.get_by_label("精靈").rect();

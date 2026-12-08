@@ -15,6 +15,18 @@ pub const RECENT: &str = "最近的專案:";
 /// 網頁版是「▸ 以完整模式開啟」;「▸」自己畫。
 pub const OPEN_FULL: &str = "以完整模式開啟";
 
+// 完整模式:專案清單與唯讀檢視(沿用 `static/index.html`、`static/project.js`,另標者為新)
+pub const SELECT_PROJECT: &str = "選擇專案";
+pub const LIST_FAILED: &str = "無法取得專案清單:";
+/// 「無法開啟專案「<名稱>」:<錯誤>」的前後兩段。
+pub const OPEN_FAILED: [&str; 2] = ["無法開啟專案「", "」:"];
+/// 新;網頁版是「還沒有專案,請在上方建立」,這裡不能建立。
+pub const NO_PROJECTS: &str = "還沒有專案,請先用網頁版建立。";
+/// 新。
+pub const READ_ONLY: &str = "這個版本只能查看專案,不能修改。";
+pub const PROJECT: &str = "專案:";
+pub const SCRIPT: &str = "文稿";
+
 // 佔位頁(新)
 pub const WIZARD_PENDING: &str = "精靈還沒有移到這個版本,請先用網頁版。";
 pub const SETTINGS_PENDING: &str = "設定還沒有移到這個版本,請先用網頁版。";
@@ -110,7 +122,7 @@ pub const LICENSES_OF_APP: [[&str; 4]; 3] = [
     ],
 ];
 
-// 時間軸(沿用 `static/index.html`、`static/project.js`)
+// 時間軸(沿用 `static/index.html`、`static/project.js`、`static/timeline.js`)
 pub const TIMELINE: &str = "時間軸";
 pub const ZOOM_OUT: &str = "－";
 pub const ZOOM: &str = "縮放";
@@ -119,6 +131,10 @@ pub const LANE_CUES: &str = "字幕";
 pub const LANE_VOICE: &str = "語音";
 pub const LANE_IMAGES: &str = "畫面";
 pub const ASSET_REMOVED: &str = "(素材已移除)";
+/// 接在「#n」後面。
+pub const NOT_SYNTHESIZED: &str = " 未合成";
+pub const NO_SEGMENTS: &str = "還沒有句子";
+pub const NO_IMAGES: &str = "還沒有圖片";
 
 // 終端機(新)
 pub const WINDOW_FAILED: &str = "無法開啟視窗:";

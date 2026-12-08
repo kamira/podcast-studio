@@ -326,7 +326,7 @@ flowchart LR
 
 〔觀察〕Rust workspace(CHG-20261207-02):`timeline`(`crates/timeline`,`timeline.py` 的 Rust 版)→ `project`(`Project` 型別、`post` 的語速 / 停頓 / 後製是否有效、`pystr`),與 Python `timeline` → `project` 的方向相同,沒有第三方相依;`parity` → `timeline`(比對單元 `timeline.*`)。`timeline` **目前沒有產品呼叫端**——預覽與匯出仍呼叫 `timeline.py` 的 `layout()`;只計算記憶體中的資料,不讀寫檔案、不連網。
 
-〔觀察〕Rust workspace(CHG-20261207-04 T1~T3):`studio-app`(`crates/studio-app`,桌面視窗程式,執行檔 `podcast-studio`)→ `project`、`timeline`(T2 起 `src/track.rs` 以 `Project` 與 `timeline::layout` 算出時間軸方塊;正式視窗還沒有用到,只有測試與測試工具呼叫;`project` 的寫入 API 只有測試工具 `examples/make_demo.rs` 與測試使用)、`eframe`(第三方,視窗與畫面,只在 `src/ui/` 引用)、`jiff`(第三方,本地時間,還沒有呼叫)。目前 `podcast-studio` 有首頁、精靈與設定的佔位頁、免責說明與授權,以及只有頁首的完整模式(字型編進執行檔);收下 `--root` 但還不讀專案(T4 起讀),不寫檔、不連網;網頁、MCP 伺服器與 Python 流程不變。
+〔觀察〕Rust workspace(CHG-20261207-04 T1~T4):`studio-app`(`crates/studio-app`,桌面視窗程式,執行檔 `podcast-studio`)→ `project`、`timeline`(產品程式只有 `src/view.rs` 讀專案,呼叫 `project::read::list_projects` 與 `load`;`src/track.rs` 以 `Project` 與 `timeline::layout` 算出時間軸方塊;`project` 的寫入 API 只有測試工具 `examples/make_demo.rs` 與測試使用)、`eframe`(第三方,視窗與畫面,只在 `src/ui/` 引用)、`jiff`(第三方,本地時間,只在 `src/timefmt.rs` 呼叫)。`podcast-studio` 有首頁、精靈與設定的佔位頁、免責說明與授權,以及完整模式的專案清單與唯讀檢視(字型編進執行檔);從 `--root` 的 `projects/` 讀專案檔,不讀音檔與圖片,不寫檔、不連網;網頁、MCP 伺服器與 Python 流程不變。
 
 〔觀察〕Mac 安裝(CHG-20261206-01 T2):`scripts/install_llm_check_mac.sh` → cargo(離線建置 `llm-check`)、剛安裝的 `llm-check`(讀 `list` 的「清單:」行與 `verify` 的退出碼、「不符:」行,成為這兩個輸出格式的讀取方)、Ollama 快取(只讀 manifest 與 blob)。安裝後的呼叫路徑為 `~/.local/bin/llm-check`(sh 包裝)→ `exec` → `~/.local/share/podcast-studio/llm/llm-check`,`current_exe` 為實際路徑,模型目錄為同目錄的 `models/`。
 
@@ -353,6 +353,7 @@ flowchart LR
 > 2026-10-23 依 CHG-20261022-03 新增。本節描述開發流程(repo 的檢查與部署),不是產品執行期的模組;產品「不送資料出本機」的要求不因本節改變,開發期送往 Codex 的審議資料屬 DIR-1 第 9 條的使用者明示例外,送往 Opus 子代理(雲端 Claude)的審議資料屬 DIR-1 第 13 條的使用者明示例外。
 > 2026-12-07 依 CHG-20261207-04 結構文件更新(T1):相依方向補 Rust `studio-app` → `project`、`timeline`(產品程式還沒有呼叫)。
 > 2026-12-08 依 CHG-20261207-04 結構文件更新(T2):`studio-app` 的 `src/track.rs` 開始呼叫 `timeline::layout`(正式視窗還沒有用到)。
+> 2026-12-08 依 CHG-20261207-04 結構文件更新(T4):`studio-app` 開始讀專案(`src/view.rs` → `project::read`)並顯示時間軸;相依方向核對相符,沒有新增。
 > 2026-12-08 依 CHG-20261207-04 結構文件更新(T3):`podcast-studio` 由空白視窗改為首頁、佔位頁與免責頁;相依方向不變,仍不讀專案。
 
 ### 架構圖
