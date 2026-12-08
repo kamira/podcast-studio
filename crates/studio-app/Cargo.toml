@@ -1,0 +1,36 @@
+[package]
+name = "studio-app"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "桌面視窗程式 podcast-studio:首頁與唯讀專案檢視(CHG-20261207-04,路線圖第 7 筆)"
+# 不發佈;授權宣告與路線圖第 24 筆一併決定。cargo-deny 的 [licenses.private] 依此略過本 crate
+publish = false
+default-run = "podcast-studio"
+
+# 直接相依限於 CHG-20261207-04「### 依賴與下載清單」;版本或功能開關要變動時,先回寫 CHG 並重跑查證步驟。
+# path 相依須帶 version(cargo-deny bans.wildcards = "deny";CHG-20261124-01 合併 PR #174 的教訓)。
+[dependencies]
+# 代決 4:不開 default_fonts(改用隨附字型)、persistence(會在使用者目錄寫檔)、wgpu、links(開網址)、clipboard。
+# 也不開 accesskit:它在 Linux 帶入三個停止維護的套件(停點 A,使用者 2026-12-08 決定)。代價是暫不支援螢幕報讀軟體;
+# 加回條件見 CHG-20261207-04「## 後續改善」。
+# egui 一律經 eframe::egui 取用,不另列直接相依。
+eframe = { version = "0.38.0", default-features = false, features = ["glow", "wayland", "x11"] }
+# 專案清單的本地時間(代決 10);T4 起使用
+jiff = "1.1.0"
+# 唯讀讀取專案與時間軸計算;T2 起使用
+project = { path = "../project", version = "=0.0.0" }
+timeline = { path = "../timeline", version = "=0.0.0" }
+
+[dev-dependencies]
+# 無螢幕畫面測試(代決 11):不開 snapshot、wgpu,不做像素比對;T3 起使用。
+# 也不開 eframe 功能:它會連帶打開 eframe/accesskit。無障礙樹由 egui 本身提供,不需要 eframe 的 accesskit
+egui_kittest = { version = "0.38.0", default-features = false }
+
+[lib]
+name = "studio_app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "podcast-studio"
+path = "src/main.rs"

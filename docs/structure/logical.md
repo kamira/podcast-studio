@@ -326,6 +326,8 @@ flowchart LR
 
 〔觀察〕Rust workspace(CHG-20261207-02):`timeline`(`crates/timeline`,`timeline.py` 的 Rust 版)→ `project`(`Project` 型別、`post` 的語速 / 停頓 / 後製是否有效、`pystr`),與 Python `timeline` → `project` 的方向相同,沒有第三方相依;`parity` → `timeline`(比對單元 `timeline.*`)。`timeline` **目前沒有產品呼叫端**——預覽與匯出仍呼叫 `timeline.py` 的 `layout()`;只計算記憶體中的資料,不讀寫檔案、不連網。
 
+〔觀察〕Rust workspace(CHG-20261207-04 T1):`studio-app`(`crates/studio-app`,桌面視窗程式,執行檔 `podcast-studio`)→ `project`、`timeline`(產品程式還沒有呼叫;測試 `tests/font.rs` 用 `project::sha256`)、`eframe`(第三方,視窗與畫面,只在 `src/ui/` 引用)、`jiff`(第三方,本地時間,還沒有呼叫)。T1 只能開一個空白視窗(字型編進執行檔),不讀寫檔案、不連網;網頁、MCP 伺服器與 Python 流程不變。
+
 〔觀察〕Mac 安裝(CHG-20261206-01 T2):`scripts/install_llm_check_mac.sh` → cargo(離線建置 `llm-check`)、剛安裝的 `llm-check`(讀 `list` 的「清單:」行與 `verify` 的退出碼、「不符:」行,成為這兩個輸出格式的讀取方)、Ollama 快取(只讀 manifest 與 blob)。安裝後的呼叫路徑為 `~/.local/bin/llm-check`(sh 包裝)→ `exec` → `~/.local/share/podcast-studio/llm/llm-check`,`current_exe` 為實際路徑,模型目錄為同目錄的 `models/`。
 
 〔觀察〕耦合點:`media.py` 直接讀 `taiwan_ai` 的模組層常數(`OUT`、`MFLUX`)與函式(`role_config`、`reserve`、`unload_llms`);`roles.image` 的讀取端是 `media.generate_image()`、`roles.voice` 的讀取端是 `taiwan_ai.speak()`,兩者每次呼叫經 `taiwan_ai.role_config()` → `settings.load()` 讀一次,網頁與 MCP 兩個行程都經這兩個函式(CHG-20261026-01 T1、T2);設定資料(`config/studio.db`)是網頁與 MCP 兩個行程共享的**資料契約**,只經 `settings.py` 存取(CHG-20261022-01 Global Constraints)。
@@ -349,6 +351,7 @@ flowchart LR
 ## 開發流程(CI/CD)
 
 > 2026-10-23 依 CHG-20261022-03 新增。本節描述開發流程(repo 的檢查與部署),不是產品執行期的模組;產品「不送資料出本機」的要求不因本節改變,開發期送往 Codex 的審議資料屬 DIR-1 第 9 條的使用者明示例外,送往 Opus 子代理(雲端 Claude)的審議資料屬 DIR-1 第 13 條的使用者明示例外。
+> 2026-12-07 依 CHG-20261207-04 結構文件更新(T1):相依方向補 Rust `studio-app` → `project`、`timeline`(產品程式還沒有呼叫)。
 
 ### 架構圖
 
