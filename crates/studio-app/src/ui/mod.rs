@@ -1,18 +1,41 @@
 //! 畫面。只有這個模組可以引用 `eframe` / `egui`(代決 3)。
 
 pub mod fonts;
+mod pages;
 pub mod timeline;
+mod widgets;
 
-use eframe::egui::{Context, Theme, ViewportBuilder};
+use std::path::PathBuf;
 
-/// 視窗標題(沿用網頁版首頁的文字)。
-const WINDOW_TITLE: &str = "Podcast 工作室";
+use eframe::egui::{Context, Theme, Ui, ViewportBuilder};
 
-/// T1 的空白畫面,還沒有任何內容。
-struct App;
+use crate::state::State;
+use crate::text;
+
+/// `podcast-studio` 視窗一開始的大小。
+pub const SIZE: [f32; 2] = [800.0, 600.0];
+
+/// `podcast-studio` 的視窗內容。
+pub struct App {
+    pub state: State,
+}
+
+impl App {
+    /// 畫出目前的頁面,並依使用者的操作換頁。
+    pub fn show(&mut self, ui: &mut Ui) {
+        // 畫面文字不能選取:沒有剪貼簿功能,選取只會讓游標變成輸入的樣子
+        ui.style_mut().interaction.selectable_labels = false;
+        if let Some(page) = pages::show(ui, &self.state) {
+            self.state.page = page;
+            ui.request_repaint();
+        }
+    }
+}
 
 impl eframe::App for App {
-    fn ui(&mut self, _ui: &mut eframe::egui::Ui, _frame: &mut eframe::Frame) {}
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        self.show(ui);
+    }
 }
 
 /// 每個視窗與無螢幕測試共用的初始化:隨附字型、淺色外觀(網頁版只有淺色)。
@@ -41,10 +64,11 @@ pub fn open(title: &str, size: [f32; 2], app: impl eframe::App + 'static) -> Res
     .map_err(|err| err.to_string())
 }
 
-/// 開啟 `podcast-studio` 的視窗。
+/// 開啟 `podcast-studio` 的視窗;`root` 是資料目錄。
 ///
 /// # Errors
 /// 同 [`open`]。
-pub fn run() -> Result<(), String> {
-    open(WINDOW_TITLE, [800.0, 600.0], App)
+pub fn run(root: PathBuf) -> Result<(), String> {
+    let state = State::new(root);
+    open(text::APP_TITLE, SIZE, App { state })
 }

@@ -8,6 +8,8 @@
 
 use project::Project;
 
+use crate::text;
+
 /// 縮放級距:每秒幾像素。
 pub const ZOOMS: [f64; 7] = [10.0, 20.0, 40.0, 60.0, 100.0, 160.0, 240.0];
 const DEFAULT_ZOOM: usize = 3;
@@ -239,7 +241,7 @@ impl Tracks {
 /// 圖片的顯示名稱(網頁版 `Store.assetLabel`)。
 fn asset_label(project: &Project, id: &str) -> String {
     let Some(asset) = project.assets.iter().find(|a| a.id == id) else {
-        return "(素材已移除)".to_string();
+        return text::ASSET_REMOVED.to_string();
     };
     match &asset.label {
         Some(Some(label)) if !label.is_empty() => label.clone(),

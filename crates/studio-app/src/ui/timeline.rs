@@ -1,7 +1,7 @@
 //! 時間軸(字幕、語音、畫面三條軌)的繪製(CHG-20261207-04 T2)。
 //!
 //! 每一格只排版與繪製看得到的方塊([`crate::track::Lane::visible`]),片段再多也不影響捲動。
-//! 顏色沿用 `static/style.css`(`.tl-cue`、`.tl-seg`、`.tl-img`),文字沿用 `static/index.html`。
+//! 顏色沿用 `static/style.css`(`.tl-cue`、`.tl-seg`、`.tl-img`),文字在 [`crate::text`]。
 
 use eframe::egui::{
     Align, Color32, FontId, Layout, Painter, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, pos2,
@@ -11,12 +11,8 @@ use eframe::egui::{
     vec2,
 };
 
+use crate::text;
 use crate::track::{Lane, Tracks, Window, Zoom};
-
-const TITLE: &str = "時間軸";
-const ZOOM_OUT: &str = "－";
-const ZOOM_LABEL: &str = "縮放";
-const ZOOM_IN: &str = "＋";
 
 const LABEL_WIDTH: f32 = 44.0;
 const RULER_HEIGHT: f32 = 22.0;
@@ -40,19 +36,19 @@ struct LaneStyle {
 }
 
 const CUES: LaneStyle = LaneStyle {
-    name: "字幕",
+    name: text::LANE_CUES,
     fill: Color32::from_rgb(0xdb, 0xe7, 0xfb),
     border: Color32::from_rgb(0xb7, 0xcd, 0xf3),
     text: Color32::from_rgb(0x1d, 0x4f, 0x9c),
 };
 const VOICE: LaneStyle = LaneStyle {
-    name: "語音",
+    name: text::LANE_VOICE,
     fill: Color32::from_rgb(0xe8, 0x89, 0x2b),
     border: Color32::from_rgb(0xe8, 0x89, 0x2b),
     text: Color32::WHITE,
 };
 const IMAGES: LaneStyle = LaneStyle {
-    name: "畫面",
+    name: text::LANE_IMAGES,
     fill: Color32::from_rgb(0xd7, 0xef, 0xe0),
     border: Color32::from_rgb(0xa9, 0xd8, 0xbb),
     text: Color32::from_rgb(0x1e, 0x6b, 0x3e),
@@ -84,13 +80,13 @@ impl TimelineView {
     pub fn show(&mut self, ui: &mut Ui, tracks: &Tracks) {
         let mut zoom = self.zoom;
         ui.horizontal(|ui| {
-            ui.strong(TITLE);
+            ui.strong(text::TIMELINE);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button(ZOOM_IN).clicked() {
+                if ui.button(text::ZOOM_IN).clicked() {
                     zoom = zoom.larger();
                 }
-                ui.label(ZOOM_LABEL);
-                if ui.button(ZOOM_OUT).clicked() {
+                ui.label(text::ZOOM);
+                if ui.button(text::ZOOM_OUT).clicked() {
                     zoom = zoom.smaller();
                 }
             });
