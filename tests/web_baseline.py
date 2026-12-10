@@ -35,7 +35,7 @@
 (2) 閒置記憶體(Q5 (甲):沒有載入語言模型):新啟動伺服器與瀏覽器、停在首頁閒置指定秒數,
     以 `footprint` 分開量伺服器行程與瀏覽器的全部行程。
 (3) 2000 片段專案的拖拉延遲與幀率:在完整模式拖拉時間軸上兩句之間的停頓(網頁版時間軸可拖拉的片段項目),
-    來回各 100 步、每步間隔約 1/60 秒,最後回到原位放開(不存檔)。延遲 = 輸入事件產生到該事件之後下一次
+    每輪新開頁面並開啟專案,來回各 100 步(每步 2 像素)、每步間隔約 1/60 秒,最後回到原位放開(不存檔)。延遲 = 輸入事件產生到該事件之後下一次
     畫面更新完成(rAF 之後以 MessageChannel 取時間);幀率 = 拖拉期間 rAF 的次數除以時間。
 (4) 開啟 2000 片段專案到可編輯:從首頁切到 `#/full/長專案`,到時間軸 2000 個語音方塊都畫好、
     1999 個停頓都可以拖拉。網頁版沒有波形,量的是沒有波形的現況。
@@ -407,18 +407,23 @@ def measure_drag(browser, root: Path, rounds: int, logdir: Path, req: Requests) 
     out = []
     try:
         server.wait_listening()
-        ctx = browser.new_context(viewport=VIEWPORT, locale="zh-TW")
-        page = ctx.new_page()
-        req.watch(page, server.base)
-        page.set_default_timeout(120_000)
-        open_long(page, server.base)
         for r in range(1, rounds + 1):
-            gap = page.locator("#tl-voice .tl-gap.is-draggable").nth(r)
+            # 每輪用新的頁面重新開啟專案:放開後的重畫與上一輪的狀態不影響下一輪
+            ctx = browser.new_context(viewport=VIEWPORT, locale="zh-TW")
+            page = ctx.new_page()
+            req.watch(page, server.base)
+            page.set_default_timeout(120_000)
+            open_long(page, server.base)
+            gap = page.locator("#tl-voice .tl-gap.is-draggable").nth(r).element_handle()
             gap.scroll_into_view_if_needed()
             box = gap.bounding_box()
             if box is None:
                 raise Failed("找不到可拖拉的停頓")
             width0 = gap.evaluate("(g) => g.style.width")
+            hit = page.evaluate("([x, y, g]) => { const e = document.elementFromPoint(x, y); return e === g; }",
+                                [box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, gap])
+            if not hit:
+                raise Failed(f"第 {r} 輪:滑鼠位置上的不是要拖拉的停頓")
             x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
             page.evaluate(DRAG_PROBE)
             page.mouse.move(x, y)
@@ -431,12 +436,15 @@ def measure_drag(browser, root: Path, rounds: int, logdir: Path, req: Requests) 
                 if k == steps:
                     moved_width = gap.evaluate("(g) => g.style.width")
                 time.sleep(1 / 60)
-            page.mouse.up()
+            page.mouse.up()   # 回到原位放開,停頓不變,不存檔
             wall = time.perf_counter() - t0
-            page.wait_for_timeout(300)
             perf = page.evaluate("(() => { const P = window.__perf; P.on = false; return P; })()")
+            dragging = page.evaluate("document.querySelectorAll('.is-dragging').length")
+            ctx.close()
+            if dragging:
+                raise Failed(f"第 {r} 輪放開後拖拉沒有結束")
             if moved_width == width0:
-                raise Failed("拖拉時停頓的寬度沒有改變")
+                raise Failed(f"第 {r} 輪拖拉時停頓的寬度沒有改變")
             lat, frames = perf["lat"], perf["frames"]
             if len(lat) < steps:
                 raise Failed(f"只量到 {len(lat)} 個輸入事件")
@@ -453,7 +461,6 @@ def measure_drag(browser, root: Path, rounds: int, logdir: Path, req: Requests) 
             print(f"  第 {r} 輪:{len(lat)} 個事件,延遲中位數 {item['latency_median_ms']:.1f} 毫秒、"
                   f"95% {item['latency_p95_ms']:.1f}、最慢 {item['latency_max_ms']:.1f};"
                   f"幀率 {item['fps']:.1f}", flush=True)
-        ctx.close()
     finally:
         server.stop()
     return {"rounds": out}
