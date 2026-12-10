@@ -320,11 +320,13 @@ flowchart LR
 
 〔觀察〕CHG-20261022-02 新增的相依:`studio_server` → `mcp_registry`(單向);`mcp_registry` 不匯入 repo 內任何模組(自有 `scrub()`,規則同 `studio_server.scrub()`,避免循環匯入),只以子程序呼叫外部 CLI `~/.local/bin/claude`、`~/.local/bin/codex`。
 
-〔觀察〕Rust workspace(CHG-20261128-01 T4):`project`(`crates/project`,`project.py` 的 Rust 版)→ `studio-core`(`names`、`value_checks`)、`safe-fs`;`parity` → `project`。Rust `project` **目前沒有產品呼叫端**——網頁、MCP 伺服器與上列 Python 流程都不變,仍只經 `project.py` 存取 `projects/`;唯一的執行檔 `project-readonly-dump` 只供下節的唯讀比對使用。T6 起 `project` 也有寫入 API(`project::write`:`save`、`update`、`restore`、`create`),同樣沒有產品呼叫端,目前只在測試與比對單元自己排他建立的暫存目錄內寫入;流程見「CHG-20261128-01:Rust 存檔流程」。
+〔觀察〕Rust workspace(CHG-20261128-01 T4):`project`(`crates/project`,`project.py` 的 Rust 版)→ `studio-core`(`names`、`value_checks`)、`safe-fs`;`parity` → `project`。Rust `project` 的產品呼叫端目前只有 `studio-app`(CHG-20261207-04 T4 起,只呼叫讀取 API `project::read`,見下方 `studio-app` 段)——網頁、MCP 伺服器與上列 Python 流程都不變,仍只經 `project.py` 存取 `projects/`;唯一的執行檔 `project-readonly-dump` 只供下節的唯讀比對使用。T6 起 `project` 也有寫入 API(`project::write`:`save`、`update`、`restore`、`create`),同樣沒有產品呼叫端(`studio-app` 只在測試工具 `examples/make_demo.rs` 與測試使用),目前只在測試、比對單元與 `make_demo` 自己建立的新目錄內寫入;流程見「CHG-20261128-01:Rust 存檔流程」。
 
 〔觀察〕Rust workspace(CHG-20261202-01 T3):`llm`(`crates/llm`,`taiwan_ai.chat` / `unload_llms` 的 Rust 版)→ `llama-cpp-2`(第三方,內含 llama.cpp C/C++ 原始碼,行程內執行)、`project`(只用 `sha256` 與 `pystr`:模型檔與內嵌範本的 SHA-256、Python `str.strip()` 的空白字元集)。`llm` **目前沒有產品呼叫端**,唯一的呼叫端是同 crate 的命令列驗收工具 `llm-check`(T4:`src/bin/llm-check.rs` → `llm::cli::run` → `catalog`、`models_dir`、`engine::Engine` / `LlamaGenerator`;子命令 `list`、`verify`、`generate`,只讀 `--models-dir`(未指定時程式旁的 `models/`)、`--prompt-file`、`--system-file`,不讀寫 `projects/`、`config/`、`outputs/`,不取重型工作鎖,代決 11、15),不建立任何網路連線、不讀寫模型目錄以外的檔案;Python `taiwan_ai.chat()` 照舊經 Ollama。
 
-〔觀察〕Rust workspace(CHG-20261207-02):`timeline`(`crates/timeline`,`timeline.py` 的 Rust 版)→ `project`(`Project` 型別、`post` 的語速 / 停頓 / 後製是否有效、`pystr`),與 Python `timeline` → `project` 的方向相同,沒有第三方相依;`parity` → `timeline`(比對單元 `timeline.*`)。`timeline` **目前沒有產品呼叫端**——預覽與匯出仍呼叫 `timeline.py` 的 `layout()`;只計算記憶體中的資料,不讀寫檔案、不連網。
+〔觀察〕Rust workspace(CHG-20261207-02):`timeline`(`crates/timeline`,`timeline.py` 的 Rust 版)→ `project`(`Project` 型別、`post` 的語速 / 停頓 / 後製是否有效、`pystr`),與 Python `timeline` → `project` 的方向相同,沒有第三方相依;`parity` → `timeline`(比對單元 `timeline.*`)。`timeline` 的產品呼叫端目前只有 `studio-app` 的唯讀檢視(CHG-20261207-04 T4 起,`src/track.rs` 呼叫 `layout`)——網頁版的預覽與匯出仍呼叫 `timeline.py` 的 `layout()`;只計算記憶體中的資料,不讀寫檔案、不連網。
+
+〔觀察〕Rust workspace(CHG-20261207-04 T1~T4):`studio-app`(`crates/studio-app`,桌面視窗程式,執行檔 `podcast-studio`)→ `project`、`timeline`(產品程式只有 `src/view.rs` 讀專案,呼叫 `project::read::list_projects` 與 `load`;`src/track.rs` 以 `Project` 與 `timeline::layout` 算出時間軸方塊;`project` 的寫入 API 只有測試工具 `examples/make_demo.rs` 與測試使用)、`eframe`(第三方,視窗與畫面,只在 `src/ui/` 引用)、`jiff`(第三方,本地時間,只在 `src/timefmt.rs` 呼叫)。`podcast-studio` 有首頁、精靈與設定的佔位頁、免責說明與授權,以及完整模式的專案清單與唯讀檢視(字型編進執行檔);從 `--root` 的 `projects/` 讀專案檔,不讀音檔與圖片,不寫檔、不連網;網頁、MCP 伺服器與 Python 流程不變。
 
 〔觀察〕Mac 安裝(CHG-20261206-01 T2):`scripts/install_llm_check_mac.sh` → cargo(離線建置 `llm-check`)、剛安裝的 `llm-check`(讀 `list` 的「清單:」行與 `verify` 的退出碼、「不符:」行,成為這兩個輸出格式的讀取方)、Ollama 快取(只讀 manifest 與 blob)。安裝後的呼叫路徑為 `~/.local/bin/llm-check`(sh 包裝)→ `exec` → `~/.local/share/podcast-studio/llm/llm-check`,`current_exe` 為實際路徑,模型目錄為同目錄的 `models/`。
 
@@ -349,6 +351,11 @@ flowchart LR
 ## 開發流程(CI/CD)
 
 > 2026-10-23 依 CHG-20261022-03 新增。本節描述開發流程(repo 的檢查與部署),不是產品執行期的模組;產品「不送資料出本機」的要求不因本節改變,開發期送往 Codex 的審議資料屬 DIR-1 第 9 條的使用者明示例外,送往 Opus 子代理(雲端 Claude)的審議資料屬 DIR-1 第 13 條的使用者明示例外。
+> 2026-12-07 依 CHG-20261207-04 結構文件更新(T1):相依方向補 Rust `studio-app` → `project`、`timeline`(產品程式還沒有呼叫)。
+> 2026-12-08 依 CHG-20261207-04 結構文件更新(T2):`studio-app` 的 `src/track.rs` 開始呼叫 `timeline::layout`(正式視窗還沒有用到)。
+> 2026-12-08 依 CHG-20261207-04 結構文件更新(T3):`podcast-studio` 由空白視窗改為首頁、佔位頁與免責頁;相依方向不變,仍不讀專案。
+> 2026-12-08 依 CHG-20261207-04 結構文件更新(T4):`studio-app` 開始讀專案(`src/view.rs` → `project::read`)並顯示時間軸;相依方向核對相符,沒有新增。
+> 2026-12-10 依 CHG-20261207-04 結構文件更新(T6):Rust workspace 段的 `project`、`timeline` 改寫為產品呼叫端目前只有 `studio-app`(只讀;`project` 的寫入 API 仍沒有產品呼叫端);相依方向沒有改變。
 
 ### 架構圖
 
