@@ -15,6 +15,8 @@ pub const ZOOMS: [f64; 7] = [10.0, 20.0, 40.0, 60.0, 100.0, 160.0, 240.0];
 const DEFAULT_ZOOM: usize = 3;
 /// 方塊至少畫這麼寬(像素),很短的片段才看得到。
 pub const MIN_BLOCK_PX: f64 = 2.0;
+/// 「#n 未合成」最多畫這麼寬(像素):12 級字的「#2000 未合成」加上左右留白。
+pub const PENDING_PX: f64 = 96.0;
 /// 時間軸至少畫出的秒數。
 const MIN_SECONDS: f64 = 10.0;
 /// 刻度之間至少隔這麼多像素。
@@ -91,12 +93,34 @@ fn bounded(value: f64) -> f64 {
     }
 }
 
+/// 方塊的種類,決定顏色;只有語音軌會用到一般以外的種類。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Kind {
+    #[default]
+    Normal,
+    /// 自錄的片段(網頁版 `.tl-seg.is-external`)。
+    Recorded,
+    /// 還沒有合成的片段(網頁版 `.tl-seg.is-pending`):沒有長度,寬度依文字而定。
+    Pending,
+}
+
 /// 一個方塊(秒)。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Block {
     pub start: f64,
     pub end: f64,
     pub text: String,
+    pub kind: Kind,
+}
+
+impl Block {
+    /// 至少佔這麼寬(像素)。
+    fn min_px(&self) -> f64 {
+        match self.kind {
+            Kind::Normal | Kind::Recorded => MIN_BLOCK_PX,
+            Kind::Pending => PENDING_PX,
+        }
+    }
 }
 
 /// 看得到的方塊:`x` 是方塊左緣相對於可見範圍左緣的像素(起點在左邊外面時為負)。
@@ -113,6 +137,10 @@ pub struct Lane {
     blocks: Vec<Block>,
     /// `reach[i]` 是前 `i + 1` 個方塊中最晚的終點。圖片可以互相重疊,只看起點找不出「還沒結束的長圖片」。
     reach: Vec<f64>,
+    /// 各方塊最小寬度(像素)的最大值。
+    min_px: f64,
+    /// 最後一個「未合成」方塊的起點(秒)。
+    last_pending: Option<f64>,
 }
 
 impl Lane {
@@ -130,7 +158,15 @@ impl Lane {
                 Some(*latest)
             })
             .collect();
-        Self { blocks, reach }
+        let min_px = blocks.iter().map(Block::min_px).fold(0.0, f64::max);
+        let last_pending = blocks.iter().rfind(|b| b.kind == Kind::Pending);
+        let last_pending = last_pending.map(|b| b.start);
+        Self {
+            blocks,
+            reach,
+            min_px,
+            last_pending,
+        }
     }
 
     pub fn blocks(&self) -> &[Block] {
@@ -140,10 +176,10 @@ impl Lane {
     /// 看得到的方塊,依起點排序。以二分搜尋找出範圍,不逐一檢查全部方塊。
     pub fn visible(&self, zoom: Zoom, window: Window) -> impl Iterator<Item = Placed<'_>> {
         let (left, right) = window.edges();
-        // 到這裡為止的方塊都在左緣以前結束(方塊至少 MIN_BLOCK_PX 寬,所以多留這麼多)
+        // 到這裡為止的方塊都在左緣以前結束(很短的方塊會畫得比實際長,所以多留這麼多)
         let from = self
             .reach
-            .partition_point(|end| zoom.to_px(*end) + MIN_BLOCK_PX <= left);
+            .partition_point(|end| zoom.to_px(*end) + self.min_px <= left);
         let to = self.blocks.partition_point(|b| zoom.to_px(b.start) < right);
         self.blocks
             .get(from..to)
@@ -151,7 +187,7 @@ impl Lane {
             .iter()
             .filter_map(move |block| {
                 let x = zoom.to_px(block.start);
-                let width = (zoom.to_px(block.end) - x).max(MIN_BLOCK_PX);
+                let width = (zoom.to_px(block.end) - x).max(block.min_px());
                 (x + width > left).then_some(Placed {
                     block,
                     x: (x - left) as f32,
@@ -173,21 +209,35 @@ pub struct Tracks {
 impl Tracks {
     /// 以 [`timeline::layout`] 算出起訖;方塊文字與網頁版相同。
     ///
-    /// 還沒有音檔的片段長度為 0,目前只畫成最小寬度;「#n 未合成」與空的軌由 T4 處理。
+    /// 沒有長度的片段是「#n 未合成」,放在當下的時間點。連續幾句時都在同一個位置,後一句蓋住前一句(與網頁版相同),
+    /// 所以只留最後一句,不必每格畫看不到的方塊。
     pub fn from_project(project: &Project) -> Self {
         let layout = timeline::layout(project);
         // `layout.segments` 與 `project.segments` 同順序,每個片段一筆
-        let voice = layout
-            .segments
-            .iter()
-            .zip(&project.segments)
-            .enumerate()
-            .map(|(i, (span, segment))| Block {
+        let mut voice: Vec<Block> = Vec::with_capacity(project.segments.len());
+        for (i, (span, segment)) in layout.segments.iter().zip(&project.segments).enumerate() {
+            let number = i + 1;
+            let (text, kind) = if span.end > span.start {
+                let recorded = segment.audio.as_ref().is_some_and(|a| a.key.is_none());
+                let kind = if recorded {
+                    Kind::Recorded
+                } else {
+                    Kind::Normal
+                };
+                (format!("#{number} {}", segment.text), kind)
+            } else {
+                (format!("#{number}{}", text::NOT_SYNTHESIZED), Kind::Pending)
+            };
+            if kind == Kind::Pending {
+                voice.pop_if(|last| last.kind == Kind::Pending && last.start == span.start);
+            }
+            voice.push(Block {
                 start: span.start,
                 end: span.end,
-                text: format!("#{} {}", i + 1, segment.text),
-            })
-            .collect();
+                text,
+                kind,
+            });
+        }
         let cues = layout
             .cues
             .into_iter()
@@ -195,6 +245,7 @@ impl Tracks {
                 start: c.start,
                 end: c.end,
                 text: c.text,
+                kind: Kind::Normal,
             })
             .collect();
         let images = layout
@@ -204,6 +255,7 @@ impl Tracks {
                 start: m.start,
                 end: m.end,
                 text: asset_label(project, &m.file),
+                kind: Kind::Normal,
             })
             .collect();
         Self {
@@ -222,6 +274,14 @@ impl Tracks {
     /// 時間軸畫出的秒數:總長再多留 2 秒,至少 10 秒。
     pub fn span_seconds(&self) -> f64 {
         (self.duration.ceil() + 2.0).max(MIN_SECONDS)
+    }
+
+    /// 捲動內容的寬度(像素):通常是 [`Self::span_seconds`];最後幾句未合成時,方塊在總長加停頓的位置,
+    /// 可能超出,這時加寬到放得下整個方塊(網頁版的方塊也會撐開捲動範圍)。
+    pub fn content_px(&self, zoom: Zoom) -> f64 {
+        let span = zoom.to_px(self.span_seconds());
+        let pending = self.voice.last_pending.map(|s| zoom.to_px(s) + PENDING_PX);
+        pending.map_or(span, |end| span.max(end))
     }
 
     /// 看得到的刻度:相對於可見範圍左緣的像素與文字。包含左緣外面最近的一格,它的文字可能伸進畫面。

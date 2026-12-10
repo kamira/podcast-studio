@@ -5,14 +5,16 @@ use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Context, Event, Modifiers, MouseWheelSource, MouseWheelUnit, RawInput, Shape, TouchPhase,
-    pos2, vec2,
+    self, Color32, Context, Event, Modifiers, MouseWheelSource, MouseWheelUnit, RawInput, Shape,
+    TouchPhase, pos2, vec2,
 };
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use project::Project;
 use project::model::{Asset, Image, Segment};
-use studio_app::track::{Block, Lane, MIN_BLOCK_PX, Tracks, Window, ZOOMS, Zoom, tick_label};
+use studio_app::track::{
+    Block, Kind, Lane, MIN_BLOCK_PX, PENDING_PX, Tracks, Window, ZOOMS, Zoom, tick_label,
+};
 use studio_app::ui;
 use studio_app::ui::timeline::TimelineView;
 
@@ -26,6 +28,7 @@ fn block(start: f64, end: f64) -> Block {
         start,
         end,
         text: format!("{start}"),
+        kind: Kind::Normal,
     }
 }
 
@@ -171,6 +174,58 @@ fn image(id: &str, asset: &str, start: f64) -> Image {
         start,
         end: None,
     }
+}
+
+/// 沒有 `key` 的音檔是自錄的;沒有音檔的片段是「未合成」,連續幾句疊在同一個位置時只留看得到的最後一句。
+#[test]
+fn voice_blocks_tell_recorded_and_unsynthesized_segments_apart() {
+    let mut project = project_with(6);
+    for (i, segment) in project.segments.iter_mut().enumerate() {
+        match i {
+            1 => {} // 自錄:沒有 key
+            2 | 3 | 5 => segment.audio = None,
+            _ => segment.audio.as_mut().expect("音檔").key = Some("0".repeat(64)),
+        }
+    }
+    let tracks = Tracks::from_project(&project);
+    let got: Vec<(&str, Kind, f64, f64)> = tracks
+        .voice
+        .blocks()
+        .iter()
+        .map(|b| (b.text.as_str(), b.kind, b.start, b.end))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("#1 第1句", Kind::Normal, 0.0, 1.2),
+            ("#2 第2句", Kind::Recorded, 1.6, 2.8),
+            ("#4 未合成", Kind::Pending, 3.2, 3.2),
+            ("#5 第5句", Kind::Normal, 3.2, 4.4),
+            ("#6 未合成", Kind::Pending, 4.8, 4.8),
+        ]
+    );
+    let others = tracks.cues.blocks().iter().chain(tracks.images.blocks());
+    assert!(others.into_iter().all(|b| b.kind == Kind::Normal));
+}
+
+/// 「未合成」的方塊沒有長度但有文字的寬度:起點已經捲出左緣時,露出的部分仍要畫。
+#[test]
+fn unsynthesized_blocks_stay_visible_until_their_text_is_gone() {
+    let pending = Block {
+        kind: Kind::Pending,
+        ..block(10.0, 10.0)
+    };
+    let lane = Lane::new(vec![block(0.0, 1.0), pending, block(20.0, 21.0)]);
+    let kinds = |left: f64| -> Vec<(f64, f32)> {
+        let window = Window { left, width: 100.0 };
+        lane.visible(Zoom::default(), window)
+            .map(|p| (p.block.start, p.x))
+            .collect()
+    };
+    assert_eq!(kinds(0.0), [(0.0, 0.0)]);
+    assert_eq!(kinds(590.0), [(10.0, 10.0)]);
+    assert_eq!(kinds(640.0), [(10.0, -40.0)]);
+    assert_eq!(kinds(800.0), []);
 }
 
 #[test]
@@ -325,6 +380,197 @@ fn wheel(delta: egui::Vec2) -> Event {
         source: MouseWheelSource::Unknown,
         modifiers: Modifiers::NONE,
     }
+}
+
+/// 畫出的方塊與它裡面的文字:`(文字, 底色, 文字顏色)`。
+fn painted_blocks(output: &egui::FullOutput) -> Vec<(String, Color32, Color32)> {
+    fn collect<'a>(shape: &'a Shape, out: &mut Vec<&'a Shape>) {
+        match shape {
+            Shape::Vec(shapes) => shapes.iter().for_each(|s| collect(s, out)),
+            other => out.push(other),
+        }
+    }
+    let mut shapes = Vec::new();
+    for clipped in &output.shapes {
+        collect(&clipped.shape, &mut shapes);
+    }
+    let mut out = Vec::new();
+    for (i, shape) in shapes.iter().enumerate() {
+        let Shape::Text(text) = shape else { continue };
+        // 文字所在的方塊:在它之前畫的、包住文字起點的最後一個
+        let fill = shapes[..i].iter().rev().find_map(|s| match s {
+            Shape::Rect(r) if r.rect.contains(text.pos) => Some(r.fill),
+            _ => None,
+        });
+        let color = text.galley.job.sections[0].format.color;
+        out.push((
+            text.galley.job.text.clone(),
+            fill.unwrap_or_default(),
+            color,
+        ));
+    }
+    out
+}
+
+/// 三種片段的顏色與網頁版 `static/style.css` 相同。
+#[test]
+fn voice_colours_match_the_web_version() {
+    let css = include_str!("../../../static/style.css");
+    for rule in [
+        "--c-audio: #e8892b;",
+        "--warn: #b7791f;",
+        ".tl-seg { background: var(--c-audio); color: #fff; }",
+        ".tl-seg.is-external { background: #b8641a; }",
+        ".tl-seg.is-pending { background: #fff4e0; color: var(--warn); border: 1px dashed var(--warn); }",
+    ] {
+        assert!(css.contains(rule), "{rule}");
+    }
+    let mut project = project_with(3);
+    project.segments[0].audio.as_mut().expect("音檔").key = Some("0".repeat(64));
+    project.segments[2].audio = None;
+    let tracks = Tracks::from_project(&project);
+    let view = RefCell::new(TimelineView::default());
+    let mut harness = Harness::builder()
+        .with_context_setup(ui::setup)
+        .build_ui(|ui| view.borrow_mut().show(ui, &tracks));
+    harness.run();
+    let painted = painted_blocks(harness.output());
+    let white = Color32::WHITE;
+    for (text, fill, color) in [
+        ("#1 第1句", Color32::from_rgb(0xe8, 0x89, 0x2b), white),
+        ("#2 第2句", Color32::from_rgb(0xb8, 0x64, 0x1a), white),
+        (
+            "#3 未合成",
+            Color32::from_rgb(0xff, 0xf4, 0xe0),
+            Color32::from_rgb(0xb7, 0x79, 0x1f),
+        ),
+    ] {
+        let want = (text.to_owned(), fill, color);
+        assert!(painted.contains(&want), "{want:?} 不在 {painted:?}");
+    }
+}
+
+/// 沒有句子、沒有圖片時,軌上寫明;有內容就不寫。
+#[test]
+fn empty_lanes_say_so() {
+    for (count, want) in [(0, true), (2, false)] {
+        let mut project = project_with(count);
+        if count > 0 {
+            project.assets = vec![asset("aaaaaaaa", None)];
+            project.images = vec![image("cccccccc", "aaaaaaaa", 0.0)];
+        }
+        let tracks = Tracks::from_project(&project);
+        let view = RefCell::new(TimelineView::default());
+        let mut harness = Harness::builder()
+            .with_context_setup(ui::setup)
+            .build_ui(|ui| view.borrow_mut().show(ui, &tracks));
+        harness.run();
+        let texts = painted_texts(harness.output());
+        for message in ["還沒有句子", "還沒有圖片"] {
+            assert_eq!(texts.iter().any(|t| t == message), want, "{texts:?}");
+        }
+    }
+}
+
+/// 共 80 句(約 128 秒,每一級縮放都比視窗寬),最後一句未合成;`pause` 是它前一句之後的停頓,`None` 為預設。
+fn project_with_pending_end(pause: Option<f64>) -> Project {
+    let mut project = project_with(80);
+    project.segments[78].pause_after = pause;
+    project.segments[79].audio = None;
+    project
+}
+
+/// 「#80 未合成」畫在哪裡,以及時間軸畫得到的範圍;沒有畫就是 `None`。
+fn painted_pending(output: &egui::FullOutput) -> Option<(egui::Rect, egui::Rect)> {
+    let at = output
+        .shapes
+        .iter()
+        .position(|s| matches!(&s.shape, Shape::Text(t) if t.galley.job.text == "#80 未合成"))?;
+    let Shape::Text(text) = &output.shapes[at].shape else {
+        return None;
+    };
+    output.shapes[..at]
+        .iter()
+        .rev()
+        .find_map(|s| match &s.shape {
+            Shape::Rect(r) if r.rect.contains(text.pos) => Some((r.rect, s.clip_rect)),
+            _ => None,
+        })
+}
+
+/// 內容只在放不下最後的「未合成」方塊時加寬;節目長度與刻度不受影響。
+#[test]
+fn content_is_widened_only_for_an_unsynthesized_end() {
+    let all_done = Tracks::from_project(&project_with(80));
+    let mut early = project_with(80);
+    early.segments[3].audio = None;
+    let early = Tracks::from_project(&early);
+    let end = Tracks::from_project(&project_with_pending_end(Some(5.0)));
+    for zoom in every_zoom() {
+        for tracks in [&Tracks::default(), &all_done, &early] {
+            assert_eq!(tracks.content_px(zoom), zoom.to_px(tracks.span_seconds()));
+        }
+        let start = end.voice.blocks().last().expect("方塊").start;
+        assert_eq!(end.content_px(zoom), zoom.to_px(start) + PENDING_PX);
+        // 刻度仍停在時間軸終點
+        let left = zoom.to_px(end.span_seconds()) - 400.0;
+        let ticks = end.ticks(
+            zoom,
+            Window {
+                left,
+                width: 2000.0,
+            },
+        );
+        assert!(ticks.iter().all(|(x, _)| *x <= 400.0), "{ticks:?}");
+    }
+    assert_eq!(end.span_seconds(), end.duration().ceil() + 2.0);
+}
+
+/// 節目最後一句未合成時,方塊在總長加停頓的位置:捲到最右邊要看得到整個方塊。
+#[test]
+fn an_unsynthesized_last_segment_can_be_scrolled_into_view() {
+    let mut failures = Vec::new();
+    for pause in [None, Some(5.0)] {
+        let tracks = Tracks::from_project(&project_with_pending_end(pause));
+        for zoom in every_zoom() {
+            let view = RefCell::new(TimelineView::with_zoom(zoom));
+            let mut harness = Harness::builder()
+                .with_size(vec2(900.0, 320.0))
+                .with_max_steps(200) // 滾輪會分成好幾格慢慢捲
+                .with_context_setup(ui::setup)
+                .build_ui(|ui| view.borrow_mut().show(ui, &tracks));
+            harness.run();
+            harness.hover_at(pos2(450.0, 150.0));
+            harness.event(wheel(vec2(-100_000.0, 0.0)));
+            harness.run();
+            assert!(view.borrow().left_seconds() > 0.0, "沒有捲動");
+            let painted = painted_pending(harness.output());
+            // 刻度範圍以外,底色與三條軌的底線仍然畫滿
+            if let Some((_, area)) = painted {
+                let shapes = || {
+                    harness
+                        .output()
+                        .shapes
+                        .iter()
+                        .filter(|s| s.clip_rect == area)
+                };
+                let filled = |s: &egui::epaint::ClippedShape| matches!(&s.shape, Shape::Rect(r) if r.rect == area && r.fill == Color32::WHITE);
+                assert!(shapes().any(filled), "底色沒有畫滿");
+                let lines = shapes().filter(|s| matches!(&s.shape, Shape::LineSegment { points: [a, b], .. } if a.y == b.y && a.x <= area.left() && b.x >= area.right()));
+                assert_eq!(lines.count(), 3, "軌道底線沒有畫滿");
+            }
+            if !painted.is_some_and(|(block, area)| area.contains_rect(block)) {
+                let px = zoom.px_per_second();
+                let seen = painted.map(|(block, area)| (block.x_range(), area.x_range()));
+                failures.push(format!("停頓 {pause:?}、每秒 {px} 像素:{seen:?}"));
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "看不到整個方塊:\n{}",
+        failures.join("\n")
+    );
 }
 
 #[test]

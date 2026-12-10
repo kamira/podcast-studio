@@ -31,7 +31,8 @@ const SMALL_SCRIPT: &str = "大家好,歡迎收聽今天的節目。這是一個
     這一句比較長,文字超過方塊寬度的時候,後面會用刪節號代替,把時間軸放大就看得到更多字。\n\
     節目到這裡結束,謝謝收聽。";
 
-/// 依文稿切出片段,每段給一個假的音檔長度(毫秒)。識別碼固定,每次產生的內容都相同。
+/// 依文稿切出片段,每段給一個假的音檔長度(毫秒)與合成鍵(有鍵的是合成的片段,沒有的是自錄的)。
+/// 識別碼固定,每次產生的內容都相同。
 fn synthetic(name: &str, script: String, audio_ms: impl Fn(&str) -> usize) -> Project {
     let pieces = split_segments(&script, &[]).expect("合成文稿符合專案上限");
     let mut project = Project::new(name);
@@ -47,7 +48,7 @@ fn synthetic(name: &str, script: String, audio_ms: impl Fn(&str) -> usize) -> Pr
                 seconds: format!("{}.{:03}", ms / 1000, ms % 1000)
                     .parse()
                     .expect("合法的數字"),
-                key: None,
+                key: Some(format!("{i:064x}")),
             });
             segment
         })
@@ -76,9 +77,12 @@ fn add_images(project: &mut Project, images: &[(&str, f64)]) {
     }
 }
 
-/// 小專案:幾段文稿、兩張圖片。
+/// 小專案:幾段文稿、兩張圖片,第二句是自錄的。
 pub fn small_project() -> Project {
     let mut project = synthetic(SMALL, SMALL_SCRIPT.to_string(), |text| char_len(text) * 220);
+    if let Some(audio) = &mut project.segments[1].audio {
+        audio.key = None;
+    }
     add_images(&mut project, &[("封面.png", 0.0), ("第二段.png", 8.0)]);
     project
 }
