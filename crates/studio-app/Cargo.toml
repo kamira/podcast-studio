@@ -34,3 +34,9 @@ path = "src/lib.rs"
 [[bin]]
 name = "podcast-studio"
 path = "src/main.rs"
+
+# T5 的量測工具:`cargo test --example perf_probe` 跑它的中位數等計算(CHG-20261207-04 T5 L1)。
+# 其他 examples 仍自動偵測。
+[[example]]
+name = "perf_probe"
+test = true
