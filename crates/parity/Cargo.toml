@@ -12,7 +12,7 @@ publish = false
 # (CHG-20261128-01 代決 10)與 timeline(CHG-20261207-02 代決 10),供比對單元呼叫;
 # 命令列以標準函式庫解析,測試只用內建 #[test]。
 [dependencies]
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 # 帶 version,cargo-deny bans 才不會把無版本的 path 相依判為 wildcard(合併 PR #174 CI 發現)
 studio-core = { path = "../studio-core", version = "=0.0.0" }

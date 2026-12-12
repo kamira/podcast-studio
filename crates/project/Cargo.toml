@@ -12,7 +12,7 @@ publish = false
 # serde_json 另開 float_roundtrip(浮點解析正確捨入,與 Python float() 相同;不新增 package,代決 5)。
 # path 相依須帶 version(cargo-deny bans.wildcards = "deny";CHG-20261124-01 合併 PR #174 的教訓)。
 [dependencies]
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 studio-core = { path = "../studio-core", version = "=0.0.0" }
 safe-fs = { path = "../safe-fs", version = "=0.0.0" }
